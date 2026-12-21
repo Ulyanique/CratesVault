@@ -59,6 +59,28 @@ ipcMain.handle('cratevault:select-project', async () => {
 });
 
 ipcMain.handle('cratevault:get-storage-location', async () => ({ root: await getStorageRoot(), crates: path.join(await getStorageRoot(), 'crates') }));
+ipcMain.handle('cratevault:get-storage-inventory', async () => {
+  const root = path.join(await getStorageRoot(), 'crates');
+  const packages = [];
+  let totalBytes = 0;
+  try {
+    for (const crateEntry of await fs.readdir(root, { withFileTypes: true })) {
+      if (!crateEntry.isDirectory() || crateEntry.isSymbolicLink()) continue;
+      const crateDir = path.join(root, crateEntry.name);
+      for (const archiveEntry of await fs.readdir(crateDir, { withFileTypes: true })) {
+        if (!archiveEntry.isFile() || !archiveEntry.name.endsWith('.crate')) continue;
+        const archivePath = path.join(crateDir, archiveEntry.name);
+        const stat = await fs.lstat(archivePath);
+        if (!stat.isFile() || stat.isSymbolicLink()) continue;
+        totalBytes += stat.size;
+        packages.push({ name: crateEntry.name, version: archiveEntry.name.slice(0, -6), bytes: stat.size, path: archivePath, modifiedAt: stat.mtimeMs });
+      }
+    }
+  } catch (error) { if (error.code !== 'ENOENT') throw error; }
+  packages.sort((a, b) => b.modifiedAt - a.modifiedAt);
+  return { root: await getStorageRoot(), cratesPath: root, count: packages.length, totalBytes, packages };
+});
+
 ipcMain.handle('cratevault:choose-storage-location', async () => {
   const current = await getStorageRoot();
   const result = await dialog.showOpenDialog(mainWindow, { title: 'Choose CrateVault storage folder', defaultPath: current, properties: ['openDirectory', 'createDirectory'] });

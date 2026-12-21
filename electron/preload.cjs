@@ -10,5 +10,6 @@ contextBridge.exposeInMainWorld('cratevault', Object.freeze({
   exportVendor: (items, lockText) => ipcRenderer.invoke('cratevault:export-vendor', { items, lockText }),
   selectProjectFolder: () => ipcRenderer.invoke('cratevault:select-project'),
   getStorageLocation: () => ipcRenderer.invoke('cratevault:get-storage-location'),
+  getStorageInventory: () => ipcRenderer.invoke('cratevault:get-storage-inventory'),
   chooseStorageLocation: () => ipcRenderer.invoke('cratevault:choose-storage-location')
 }));
