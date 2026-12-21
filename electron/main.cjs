@@ -30,18 +30,77 @@ const defaultStorageRoot = () => {
   return app.isPackaged ? path.join(app.getPath('userData'), 'storage') : app.getAppPath();
 };
 const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
-async function getStorageRoot() {
-  try {
-    const settings = JSON.parse(await fs.readFile(settingsFile(), 'utf8'));
-    if (typeof settings.storageRoot === 'string' && path.isAbsolute(settings.storageRoot)) return path.resolve(settings.storageRoot);
-  } catch (error) { if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error; }
-  return defaultStorageRoot();
+const defaultRegistry = { repository: 'Ulyanique/CratesVault', branch: 'main' };
+async function readSettings() {
+  try { return JSON.parse(await fs.readFile(settingsFile(), 'utf8')); }
+  catch (error) { if (error.code === 'ENOENT' || error instanceof SyntaxError) return {}; throw error; }
 }
-async function saveStorageRoot(storageRoot) {
+async function writeSettings(patch) {
   const file = settingsFile();
   await fs.mkdir(path.dirname(file), { recursive: true });
   const temp = `${file}.${process.pid}.tmp`;
-  await fs.writeFile(temp, JSON.stringify({ storageRoot }, null, 2), { flag: 'w' });
+  await fs.writeFile(temp, JSON.stringify({ ...await readSettings(), ...patch }, null, 2));
+  await fs.rename(temp, file);
+}
+async function getStorageRoot() {
+  const settings = await readSettings();
+  return typeof settings.storageRoot === 'string' && path.isAbsolute(settings.storageRoot) ? path.resolve(settings.storageRoot) : defaultStorageRoot();
+}
+async function getRegistrySettings() {
+  const settings = await readSettings();
+  return {
+    repository: typeof settings.registryRepository === 'string' ? settings.registryRepository : defaultRegistry.repository,
+    branch: typeof settings.registryBranch === 'string' ? settings.registryBranch : defaultRegistry.branch
+  };
+}
+async function saveStorageRoot(storageRoot) { await writeSettings({ storageRoot }); }
+function validateRegistrySettings(repository, branch) {
+  if (typeof repository !== 'string' || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repository)) throw new Error('Repository must have the form owner/name.');
+  if (typeof branch !== 'string' || !/^[A-Za-z0-9._/-]+$/.test(branch) || branch.split('/').some(part => !part || part === '.' || part === '..')) throw new Error('Branch contains unsupported characters.');
+  return { repository, branch };
+}
+async function writeSparseConfig(storageRoot, settings) {
+  settings ||= await getRegistrySettings();
+  const { repository, branch } = validateRegistrySettings(settings.repository, settings.branch);
+  const base = `https://raw.githubusercontent.com/${repository}/${branch}`;
+  const indexDir = path.join(storageRoot, 'index');
+  await fs.mkdir(indexDir, { recursive: true });
+  await fs.writeFile(path.join(indexDir, 'config.json'), JSON.stringify({ dl: `${base}/crates/{crate}/{version}.crate` }, null, 2));
+  return `${base}/index/`;
+}
+function sparseIndexPath(name) {
+  const crate = name.toLowerCase();
+  if (crate.length === 1) return `1/${crate}`;
+  if (crate.length === 2) return `2/${crate}`;
+  if (crate.length === 3) return `3/${crate[0]}/${crate}`;
+  return `${crate.slice(0, 2)}/${crate.slice(2, 4)}/${crate}`;
+}
+async function upstreamIndexLines(name, cache) {
+  const crate = name.toLowerCase();
+  if (!cache.has(crate)) {
+    const url = `https://index.crates.io/${sparseIndexPath(crate)}`;
+    const response = await fetch(url, { headers: { 'User-Agent': USER_AGENT }, signal: AbortSignal.timeout(30000) });
+    if (!response.ok) throw new Error(`crates.io sparse index returned ${response.status} for ${name} (${response.statusText}).`);
+    const text = await response.text();
+    const records = text.split(/\r?\n/).filter(Boolean).map(line => {
+      try { return { line, record: JSON.parse(line) }; } catch { return null; }
+    }).filter(Boolean);
+    cache.set(crate, records);
+  }
+  return cache.get(crate);
+}
+async function storeSparseRecord(storageRoot, name, recordLine) {
+  const relative = sparseIndexPath(name);
+  const file = path.join(storageRoot, 'index', ...relative.split('/'));
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  let records = [];
+  try { records = (await fs.readFile(file, 'utf8')).split(/\r?\n/).filter(Boolean); }
+  catch (error) { if (error.code !== 'ENOENT') throw error; }
+  const record = JSON.parse(recordLine);
+  const existing = new Map(records.map(line => { const parsed = JSON.parse(line); return [parsed.vers, line]; }));
+  existing.set(record.vers, recordLine);
+  const temp = `${file}.${process.pid}.tmp`;
+  await fs.writeFile(temp, `${[...existing.values()].join('\n')}\n`);
   await fs.rename(temp, file);
 }
 
@@ -66,6 +125,17 @@ ipcMain.handle('cratevault:select-project', async () => {
 });
 
 ipcMain.handle('cratevault:get-storage-location', async () => ({ root: await getStorageRoot(), crates: path.join(await getStorageRoot(), 'crates') }));
+ipcMain.handle('cratevault:get-registry-settings', async () => {
+  const settings = await getRegistrySettings();
+  const { repository, branch } = validateRegistrySettings(settings.repository, settings.branch);
+  return { ...settings, indexUrl: `https://raw.githubusercontent.com/${repository}/${branch}/index/` };
+});
+ipcMain.handle('cratevault:save-registry-settings', async (_event, input) => {
+  const settings = validateRegistrySettings(input?.repository, input?.branch);
+  await writeSettings({ registryRepository: settings.repository, registryBranch: settings.branch });
+  const indexUrl = await writeSparseConfig(await getStorageRoot(), settings);
+  return { ...settings, indexUrl };
+});
 ipcMain.handle('cratevault:get-storage-inventory', async () => {
   const root = path.join(await getStorageRoot(), 'crates');
   const packages = [];
@@ -95,12 +165,17 @@ ipcMain.handle('cratevault:choose-storage-location', async () => {
   const selected = path.resolve(result.filePaths[0]);
   await fs.mkdir(path.join(selected, 'crates'), { recursive: true });
   await saveStorageRoot(selected);
+  await writeSparseConfig(selected);
   return { root: selected, crates: path.join(selected, 'crates') };
 });
 
 ipcMain.handle('cratevault:download', async (event, items) => {
   if (!Array.isArray(items) || items.length === 0 || items.length > 5000) throw new Error('Select between 1 and 5,000 crates.');
-  const root = path.join(await getStorageRoot(), 'crates');
+  const storageRoot = await getStorageRoot();
+  const root = path.join(storageRoot, 'crates');
+  const registrySettings = await getRegistrySettings();
+  const registryIndexUrl = await writeSparseConfig(storageRoot, registrySettings);
+  const indexCache = new Map();
   const results = [];
   const sendProgress = (data) => {
     if (!event.sender.isDestroyed()) event.sender.send('cratevault:download-progress', data);
@@ -121,16 +196,16 @@ ipcMain.handle('cratevault:download', async (event, items) => {
       destination = path.join(dir, `${version}.crate`);
       temporary = `${destination}.${process.pid}.part`;
       await fs.mkdir(dir, { recursive: true });
-      const metadataResponse = await fetch(`https://crates.io/api/v1/crates/${encodeURIComponent(name)}/${encodeURIComponent(version)}`, { headers: { 'User-Agent': USER_AGENT }, signal: AbortSignal.timeout(30000) });
-      if (!metadataResponse.ok) throw new Error(`crates.io metadata returned ${metadataResponse.status}`);
-      const metadata = await metadataResponse.json();
-      const checksum = metadata?.version?.checksum;
-      if (typeof checksum !== 'string' || !/^[a-f0-9]{64}$/i.test(checksum)) throw new Error('Registry did not provide a valid SHA-256 checksum.');
-      if (item.checksum !== undefined && (typeof item.checksum !== 'string' || !/^[a-f0-9]{64}$/i.test(item.checksum) || item.checksum.toLowerCase() !== checksum.toLowerCase())) throw new Error('Cargo.lock checksum does not match crates.io metadata.');
+      const records = await upstreamIndexLines(name, indexCache);
+      const indexEntry = records.find(entry => entry.record.name.toLowerCase() === name.toLowerCase() && entry.record.vers === version);
+      if (!indexEntry || typeof indexEntry.record.cksum !== 'string' || !/^[a-f0-9]{64}$/i.test(indexEntry.record.cksum)) throw new Error(`Version ${version} was not found in the crates.io sparse index.`);
+      const checksum = indexEntry.record.cksum.toLowerCase();
+      if (item.checksum !== undefined && (typeof item.checksum !== 'string' || !/^[a-f0-9]{64}$/i.test(item.checksum) || item.checksum.toLowerCase() !== checksum)) throw new Error('Cargo.lock checksum does not match crates.io index.');
       try {
         const existing = await fs.readFile(destination);
         const existingHash = crypto.createHash('sha256').update(existing).digest('hex');
-        if (existingHash === checksum.toLowerCase()) {
+        if (existingHash === checksum) {
+          await storeSparseRecord(storageRoot, name, indexEntry.line);
           results.push({ name, version, status: 'already-present', path: destination });
           sendProgress({ ...current, completed: index + 1, stage: 'completed', status: 'already-present', bytes: existing.length });
           continue;
@@ -163,6 +238,7 @@ ipcMain.handle('cratevault:download', async (event, items) => {
       const actual = hash.digest('hex');
       if (actual !== checksum.toLowerCase()) throw new Error('SHA-256 verification failed; archive was discarded.');
       await fs.rename(temporary, destination);
+      await storeSparseRecord(storageRoot, name, indexEntry.line);
       results.push({ name, version, status: 'verified', path: destination, bytes });
       sendProgress({ ...current, completed: index + 1, stage: 'completed', status: 'verified', bytes, contentLength });
     } catch (error) {
@@ -172,7 +248,56 @@ ipcMain.handle('cratevault:download', async (event, items) => {
       sendProgress({ ...current, completed: index + 1, stage: 'failed', error: message });
     }
   }
-  return { results, storagePath: root };
+  return { results, storagePath: root, registryIndexUrl };
+});
+
+ipcMain.handle('cratevault:rebuild-registry-index', async (event) => {
+  const storageRoot = await getStorageRoot();
+  const cratesRoot = path.join(storageRoot, 'crates');
+  const registrySettings = await getRegistrySettings();
+  const indexUrl = await writeSparseConfig(storageRoot, registrySettings);
+  const archives = [];
+  try {
+    for (const crateEntry of await fs.readdir(cratesRoot, { withFileTypes: true })) {
+      if (!crateEntry.isDirectory() || crateEntry.isSymbolicLink()) continue;
+      for (const archiveEntry of await fs.readdir(path.join(cratesRoot, crateEntry.name), { withFileTypes: true })) {
+        if (archiveEntry.isFile() && archiveEntry.name.endsWith('.crate')) archives.push({ name: crateEntry.name, version: archiveEntry.name.slice(0, -6), path: path.join(cratesRoot, crateEntry.name, archiveEntry.name) });
+      }
+    }
+  } catch (error) { if (error.code !== 'ENOENT') throw error; }
+  const groups = [...new Map(archives.map(item => [item.name.toLowerCase(), item.name])).entries()];
+  const byName = new Map();
+  for (const item of archives) {
+    const key = item.name.toLowerCase();
+    if (!byName.has(key)) byName.set(key, []);
+    byName.get(key).push(item);
+  }
+  const cache = new Map();
+  const errors = [];
+  let indexed = 0;
+  for (let i = 0; i < groups.length; i++) {
+    const [, name] = groups[i];
+    const send = data => { if (!event.sender.isDestroyed()) event.sender.send('cratevault:index-progress', data); };
+    send({ completed: i, total: groups.length, name, stage: 'fetching' });
+    try {
+      const records = await upstreamIndexLines(name, cache);
+      for (const item of byName.get(name.toLowerCase())) {
+        const entry = records.find(candidate => candidate.record.vers === item.version);
+        if (!entry || typeof entry.record.cksum !== 'string') throw new Error(`No crates.io index record for ${item.name} ${item.version}.`);
+        const hash = crypto.createHash('sha256');
+        for await (const chunk of require('node:fs').createReadStream(item.path)) hash.update(chunk);
+        if (hash.digest('hex') !== entry.record.cksum.toLowerCase()) throw new Error(`Checksum mismatch for ${item.name} ${item.version}; archive was not indexed.`);
+        await storeSparseRecord(storageRoot, item.name, entry.line);
+        indexed++;
+      }
+      send({ completed: i + 1, total: groups.length, name, stage: 'completed', status: 'indexed' });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      errors.push({ name, error: message });
+      send({ completed: i + 1, total: groups.length, name, stage: 'failed', error: message });
+    }
+  }
+  return { indexed, crateNames: groups.length, errors, indexUrl };
 });
 
 ipcMain.handle('cratevault:export-vendor', async (_event, { items, lockText }) => {

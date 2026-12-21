@@ -2,4 +2,6 @@ node_modules/
 dist/
 release/
 *.tsbuildinfo
+*.part
+*.tmp
 .env

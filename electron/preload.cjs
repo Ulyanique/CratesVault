@@ -11,5 +11,13 @@ contextBridge.exposeInMainWorld('cratevault', Object.freeze({
   selectProjectFolder: () => ipcRenderer.invoke('cratevault:select-project'),
   getStorageLocation: () => ipcRenderer.invoke('cratevault:get-storage-location'),
   getStorageInventory: () => ipcRenderer.invoke('cratevault:get-storage-inventory'),
+  getRegistrySettings: () => ipcRenderer.invoke('cratevault:get-registry-settings'),
+  saveRegistrySettings: (settings) => ipcRenderer.invoke('cratevault:save-registry-settings', settings),
+  rebuildRegistryIndex: () => ipcRenderer.invoke('cratevault:rebuild-registry-index'),
+  onRegistryProgress: (callback) => {
+    const listener = (_event, progress) => callback(progress);
+    ipcRenderer.on('cratevault:index-progress', listener);
+    return () => ipcRenderer.removeListener('cratevault:index-progress', listener);
+  },
   chooseStorageLocation: () => ipcRenderer.invoke('cratevault:choose-storage-location')
 }));

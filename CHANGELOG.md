@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Generate a static sparse-registry index/config for checksum-verified crate archives so public GitHub repositories can serve selected versions to Cargo projects.
+- Add Settings fields for the public registry owner/repository and branch, plus Storage action to index existing archives.
+
 - Default to a focused minimal project workflow; reveal registry browsing, collections, storage, settings, downloads, and selection details only in Advanced mode.
 
 - Make Downloads show the active queue progress and the latest per-crate results; make Storage report the selected archive directory, count, and bytes used.

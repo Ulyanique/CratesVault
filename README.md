@@ -22,7 +22,18 @@ Requirements: Windows 10/11 x64 and Node.js 22.12+ with npm.
 - Search/select crates, or use **Import Cargo.lock** to load exact crates.io package versions and lockfile SHA-256 checksums. Non-crates.io registry, Git and local path packages are skipped and reported.
 - In **Settings → Storage folder**, choose a local or mounted destination. In development (`start.ps1`), the default storage root is this repository checkout, so archives go to `crates\\<name>\\<version>.crate`. In the packaged installer the default is `%APPDATA%\\cratevault\\storage` because the install directory is often read-only; point Settings to a writable clone of your public crate repository to publish there. You can also set `CRATEVAULT_REPO_ROOT` to an absolute path before launch. Changing the root affects future downloads and does not move existing archives.
 - CrateVault writes verified archives but does not run `git add`, commit, or push. To expose the files publicly, review them and publish the `crates/` directory yourself. Consider repository size limits or Git LFS for a large archive collection.
-- A public `crates/<name>/<version>.crate` folder is an archive store, not a Cargo registry by itself. Cargo projects cannot use those raw archive files as a crates.io replacement without a registry index and source configuration. Today, use the generated vendor ZIP for offline builds; automatic GitHub-hosted registry/index support is not implemented.
+- To publish a Cargo-compatible GitHub source, set **Settings → Public Cargo registry** to the public `owner/repository` and branch. Download crates (or reuse the tracked archives), then choose **Storage → Build registry index**. CrateVault fetches the official sparse-index records, verifies each archive checksum, and writes `index/config.json` plus index records for the archive versions present. Review and commit both `crates/` and `index/`; CrateVault never commits or pushes.
+- In a consumer project, add the source replacement shown in Settings to `.cargo/config.toml`:
+
+  ```toml
+  [source.crates-io]
+  replace-with = "cratevault"
+
+  [source.cratevault]
+  registry = "sparse+https://raw.githubusercontent.com/Ulyanique/CratesVault/main/index/"
+  ```
+
+  Use your own repo and branch in that URL. Cargo can fetch indexed archives from public GitHub raw URLs without contacting crates.io, but it still needs network access to GitHub. Only versions represented by committed index records and matching `.crate` files are available. For servers with no network access at all, use the vendor ZIP flow instead.
 - Choose **Download locked packages**. The app shows the current crate, stage, completed/total count, and archive bytes as they arrive. Electron streams each archive to a temporary file, checks the official SHA-256 against registry metadata and Cargo.lock, then atomically stores it. Failed integrity checks are discarded, not marked complete.
 
 After downloading, choose **Create server package (.zip)** to assemble a Cargo-compatible vendor directory with per-file `.cargo-checksum.json` manifests, the imported `Cargo.lock`, and `.cargo/config.toml` configured to replace crates.io with the local vendor source and use offline mode. On the server, extract/merge that ZIP into the matching project's root, keep its `Cargo.toml` and source files, then run `cargo build --locked --offline` (or your desired Cargo command). Merge the generated `.cargo/config.toml` with any existing Cargo configuration instead of blindly replacing important project settings.
