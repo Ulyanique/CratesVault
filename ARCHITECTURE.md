@@ -9,7 +9,7 @@
 
 ## Current implementation
 
-The current slice is a browser-only Vite app. `src/App.tsx` calls crates.io directly for search and keeps saved collections in `localStorage`. A bundle import is checked for `format`, schema version, and crate name/version fields; export emits the v1 top-level shape. This is intentionally not a complete JSON Schema or a Cargo resolver. Search results select the latest version listed by crates.io, not a user-chosen version. Search is network-dependent.
+The current slice is a browser-only Vite app. `src/App.tsx` calls crates.io directly for search and keeps saved collections in `localStorage`. A bundle import is checked for `format`, schema version, and crate name/version fields; export emits the v1 top-level shape. This is intentionally not a complete JSON Schema or a Cargo resolver. Search results select the latest version listed by crates.io, not a user-chosen version. Search is network-dependent. The Electron layer can now read Cargo.lock, acquire checksum-verified crates.io archives, and assemble a ZIP containing extracted vendor sources, Cargo checksum manifests and offline Cargo source configuration. It verifies archive integrity, not the final Cargo build; Git/alternate-registry sources and local project source are outside the ZIP.
 
 ## Security/reliability constraints for subsequent phases
 

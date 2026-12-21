@@ -3,7 +3,7 @@
 Work is incremental; a phase is not considered complete until its acceptance criteria and tests pass.
 
 - [x] **Browser foundation slice** — Vite + React + TypeScript, dark utility UI, crates.io search, basic CrateVault Bundle v1 import/export and locally persisted selection/collections.
-- [x] **Electron Windows shell (early)** — Electron main/preload with context isolation, PowerShell start/build scripts, Cargo.lock crates.io package import and direct selected-archive download with checksum verification. Build/package still needs execution on Windows; this is not the full Phase 1 Rust desktop foundation.
+- [x] **Electron Windows shell (early)** — Electron main/preload with context isolation, PowerShell start/build scripts, Cargo.lock crates.io package import, checksum-verified archives and a generated Cargo vendor ZIP with checksum manifests/offline config. Build/package still needs execution on Windows; vendor output has not been validated with Cargo in this toolchain-less environment, and this is not the full Phase 1 Rust desktop foundation.
 - [ ] **Phase 1 — Foundation** — Rust backend, SQLite, configurable filesystem storage, browser API boundary, Electron desktop shell and Windows startup/package path. Acceptance: browser and desktop launch; backend and frontend independently testable.
 - [ ] **Phase 2 — Browse** — crate details, version list/selection, feature controls, caching, pagination and rate-aware API client.
 - [ ] **Phase 3 — Download engine** — durable queue, concurrency, retries/cancel/recovery, checksum verification and inventory.

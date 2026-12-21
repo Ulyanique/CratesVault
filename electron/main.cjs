@@ -2,7 +2,12 @@ const { app, BrowserWindow, dialog, ipcMain, shell } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs/promises');
 const crypto = require('node:crypto');
-const { pathToFileURL } = require('node:url');
+const os = require('node:os');
+const { createWriteStream } = require('node:fs');
+const { randomUUID } = require('node:crypto');
+const tar = require('tar');
+const yazl = require('yazl');
+const { parse: parseToml } = require('smol-toml');
 
 const USER_AGENT = 'CrateVault/0.1 (local Rust dependency manager)';
 let mainWindow;
@@ -73,6 +78,83 @@ ipcMain.handle('cratevault:download', async (_event, items) => {
     }
   }
   return { results, storagePath: root };
+});
+
+ipcMain.handle('cratevault:export-vendor', async (_event, { items, lockText }) => {
+  if (!Array.isArray(items) || items.length === 0 || items.length > 500) throw new Error('No locked crates selected, or package count exceeds 500.');
+  if (typeof lockText !== 'string' || lockText.length > 5 * 1024 * 1024) throw new Error('Cargo.lock is missing or exceeds 5 MB. Re-import the lockfile.');
+  const lock = parseToml(lockText);
+  if (!Array.isArray(lock.package)) throw new Error('Cargo.lock has no [[package]] entries.');
+  const allPackages = lock.package;
+  const unsupported = allPackages.filter(p => typeof p.source === 'string' && !p.source.startsWith('registry+https://github.com/rust-lang/crates.io-index') && !p.source.startsWith('sparse+https://index.crates.io/'));
+  if (unsupported.length) throw new Error(`Cannot create a complete offline package: Cargo.lock has ${unsupported.length} Git or non-crates.io registry package(s).`);
+  const expected = allPackages.filter(p => typeof p.source === 'string' && (p.source.startsWith('registry+https://github.com/rust-lang/crates.io-index') || p.source.startsWith('sparse+https://index.crates.io/')));
+  const byKey = new Map(items.map(item => [`${item.name}@${item.version}`, item]));
+  for (const pkg of expected) {
+    const key = `${pkg.name}@${pkg.version}`;
+    const selected = byKey.get(key);
+    if (!selected || typeof pkg.checksum !== 'string' || selected.checksum?.toLowerCase() !== pkg.checksum.toLowerCase()) throw new Error(`Selection is incomplete or checksum differs from Cargo.lock: ${key}. Re-import Cargo.lock before exporting.`);
+  }
+  const root = path.join(app.getPath('userData'), 'storage', 'crates');
+  const staging = path.join(os.tmpdir(), `cratevault-vendor-${randomUUID()}`);
+  const vendor = path.join(staging, 'vendor');
+  await fs.mkdir(vendor, { recursive: true });
+  try {
+    for (const pkg of expected) {
+      const name = safePart(pkg.name, 'crate name');
+      const version = safePart(pkg.version, 'crate version');
+      const checksum = String(pkg.checksum).toLowerCase();
+      const archive = path.join(root, name, `${version}.crate`);
+      const bytes = await fs.readFile(archive);
+      if (crypto.createHash('sha256').update(bytes).digest('hex') !== checksum) throw new Error(`Missing or corrupted verified archive for ${name} ${version}. Download it again.`);
+      const destination = path.join(vendor, `${name}-${version}`);
+      await fs.mkdir(destination, { recursive: true });
+      await tar.x({ file: archive, cwd: destination, strip: 1, filter: (entryPath, entry) => {
+        const normalized = entryPath.replace(/\\/g, '/');
+        return !entryPath.includes('\\') && !normalized.startsWith('/') && !normalized.split('/').includes('..') && entry?.type !== 'SymbolicLink' && entry?.type !== 'Link' && entry?.type !== 'HardLink';
+      } });
+      const files = {};
+      async function scan(dir, prefix = '') {
+        for (const entry of await fs.readdir(dir, { withFileTypes: true })) {
+          const absolute = path.join(dir, entry.name);
+          const relative = prefix ? `${prefix}/${entry.name}` : entry.name;
+          const stat = await fs.lstat(absolute);
+          if (stat.isSymbolicLink()) throw new Error(`Archive contains a link: ${name}/${relative}`);
+          if (stat.isDirectory()) await scan(absolute, relative);
+          else if (stat.isFile() && entry.name !== '.cargo-checksum.json') files[relative] = crypto.createHash('sha256').update(await fs.readFile(absolute)).digest('hex');
+          else throw new Error(`Archive contains an unsupported entry: ${name}/${relative}`);
+        }
+      }
+      await scan(destination);
+      if (!Object.keys(files).length) throw new Error(`Archive for ${name} ${version} contained no source files.`);
+      await fs.writeFile(path.join(destination, '.cargo-checksum.json'), JSON.stringify({ files, package: checksum }));
+    }
+    const cargoDir = path.join(staging, '.cargo');
+    await fs.mkdir(cargoDir, { recursive: true });
+    await fs.writeFile(path.join(cargoDir, 'config.toml'), '[source.crates-io]\nreplace-with = "vendored-sources"\n\n[source.vendored-sources]\ndirectory = "vendor"\n\n[net]\noffline = true\n');
+    await fs.writeFile(path.join(staging, 'Cargo.lock'), lockText);
+    await fs.writeFile(path.join(staging, 'OFFLINE-README.txt'), 'CrateVault Cargo vendor bundle\n\nExtract this bundle into the root of the matching Rust project (merge .cargo/, vendor/, and Cargo.lock). Keep the project source and Cargo.toml alongside them. Build on a machine with the needed Rust toolchain and target installed using: cargo build --locked --offline\n\nThis bundle includes crates.io registry packages from Cargo.lock only. Git/path sources and project files are not included. Cargo build scripts run during builds as usual; downloading these archives did not execute them.\n');
+    const result = await dialog.showSaveDialog(mainWindow, { title: 'Save offline Cargo vendor bundle', defaultPath: path.join(app.getPath('downloads'), 'cratevault-offline-vendor.zip'), filters: [{ name: 'ZIP archive', extensions: ['zip'] }] });
+    if (result.canceled || !result.filePath) return { canceled: true };
+    const zip = new yazl.ZipFile();
+    const output = createWriteStream(result.filePath);
+    const writing = new Promise((resolve, reject) => { output.once('close', resolve); output.once('error', reject); zip.outputStream.once('error', reject); });
+    function addTree(dir, prefix = '') {
+      for (const name of require('node:fs').readdirSync(dir)) {
+        const absolute = path.join(dir, name);
+        const relative = prefix ? `${prefix}/${name}` : name;
+        if (require('node:fs').statSync(absolute).isDirectory()) addTree(absolute, relative);
+        else zip.addFile(absolute, relative);
+      }
+    }
+    addTree(staging);
+    zip.end();
+    zip.outputStream.pipe(output);
+    await writing;
+    return { canceled: false, path: result.filePath, crateCount: expected.length };
+  } finally {
+    await fs.rm(staging, { recursive: true, force: true });
+  }
 });
 
 app.whenReady().then(() => { createWindow(); app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); }); });
