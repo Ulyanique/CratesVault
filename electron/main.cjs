@@ -4,6 +4,8 @@ const fs = require('node:fs/promises');
 const crypto = require('node:crypto');
 const os = require('node:os');
 const { createWriteStream } = require('node:fs');
+const { Readable, Transform } = require('node:stream');
+const { pipeline } = require('node:stream/promises');
 const { randomUUID } = require('node:crypto');
 const tar = require('tar');
 const yazl = require('yazl');
@@ -39,17 +41,28 @@ ipcMain.handle('cratevault:select-project', async () => {
   return result.canceled ? null : result.filePaths[0];
 });
 
-ipcMain.handle('cratevault:download', async (_event, items) => {
+ipcMain.handle('cratevault:download', async (event, items) => {
   if (!Array.isArray(items) || items.length === 0 || items.length > 5000) throw new Error('Select between 1 and 5,000 crates.');
   const root = path.join(app.getPath('userData'), 'storage', 'crates');
   const results = [];
-  for (const item of items) {
-    const name = safePart(item?.name, 'crate name');
-    const version = safePart(item?.version, 'crate version');
-    const dir = path.join(root, name);
-    const destination = path.join(dir, `${version}.crate`);
-    const temporary = `${destination}.${process.pid}.part`;
+  const sendProgress = (data) => {
+    if (!event.sender.isDestroyed()) event.sender.send('cratevault:download-progress', data);
+  };
+  sendProgress({ completed: 0, total: items.length, stage: 'starting' });
+  for (let index = 0; index < items.length; index++) {
+    const item = items[index];
+    let name = typeof item?.name === 'string' ? item.name : 'crate';
+    let version = typeof item?.version === 'string' ? item.version : '';
+    let current = { completed: index, total: items.length, name, version, stage: 'metadata' };
+    sendProgress(current);
+    let destination, temporary;
     try {
+      name = safePart(name, 'crate name');
+      version = safePart(version, 'crate version');
+      current = { ...current, name, version };
+      const dir = path.join(root, name);
+      destination = path.join(dir, `${version}.crate`);
+      temporary = `${destination}.${process.pid}.part`;
       await fs.mkdir(dir, { recursive: true });
       const metadataResponse = await fetch(`https://crates.io/api/v1/crates/${encodeURIComponent(name)}/${encodeURIComponent(version)}`, { headers: { 'User-Agent': USER_AGENT }, signal: AbortSignal.timeout(30000) });
       if (!metadataResponse.ok) throw new Error(`crates.io metadata returned ${metadataResponse.status}`);
@@ -60,21 +73,46 @@ ipcMain.handle('cratevault:download', async (_event, items) => {
       try {
         const existing = await fs.readFile(destination);
         const existingHash = crypto.createHash('sha256').update(existing).digest('hex');
-        if (existingHash === checksum.toLowerCase()) { results.push({ name, version, status: 'already-present', path: destination }); continue; }
+        if (existingHash === checksum.toLowerCase()) {
+          results.push({ name, version, status: 'already-present', path: destination });
+          sendProgress({ ...current, completed: index + 1, stage: 'completed', status: 'already-present', bytes: existing.length });
+          continue;
+        }
         await fs.unlink(destination);
       } catch (error) { if (error.code !== 'ENOENT') throw error; }
       const url = `https://static.crates.io/crates/${encodeURIComponent(name)}/${encodeURIComponent(name)}-${encodeURIComponent(version)}.crate`;
+      sendProgress({ ...current, stage: 'connecting' });
       const response = await fetch(url, { headers: { 'User-Agent': USER_AGENT }, signal: AbortSignal.timeout(120000) });
       if (!response.ok) throw new Error(`Archive download returned ${response.status}`);
-      const bytes = Buffer.from(await response.arrayBuffer());
-      const actual = crypto.createHash('sha256').update(bytes).digest('hex');
+      if (!response.body) throw new Error('Download response did not contain a readable body.');
+      const lengthHeader = Number(response.headers.get('content-length'));
+      const contentLength = Number.isFinite(lengthHeader) && lengthHeader > 0 ? lengthHeader : undefined;
+      let bytes = 0;
+      let lastReport = 0;
+      const hash = crypto.createHash('sha256');
+      sendProgress({ ...current, stage: 'downloading', bytes: 0, contentLength });
+      const meter = new Transform({ transform(chunk, _encoding, callback) {
+        bytes += chunk.length;
+        hash.update(chunk);
+        const now = Date.now();
+        if (now - lastReport >= 150) {
+          lastReport = now;
+          sendProgress({ ...current, stage: 'downloading', bytes, contentLength });
+        }
+        callback(null, chunk);
+      } });
+      await pipeline(Readable.fromWeb(response.body), meter, createWriteStream(temporary, { flags: 'wx' }));
+      sendProgress({ ...current, stage: 'verifying', bytes, contentLength });
+      const actual = hash.digest('hex');
       if (actual !== checksum.toLowerCase()) throw new Error('SHA-256 verification failed; archive was discarded.');
-      await fs.writeFile(temporary, bytes, { flag: 'wx' });
       await fs.rename(temporary, destination);
-      results.push({ name, version, status: 'verified', path: destination, bytes: bytes.length });
+      results.push({ name, version, status: 'verified', path: destination, bytes });
+      sendProgress({ ...current, completed: index + 1, stage: 'completed', status: 'verified', bytes, contentLength });
     } catch (error) {
-      await fs.rm(temporary, { force: true }).catch(() => {});
-      results.push({ name, version, status: 'failed', error: error instanceof Error ? error.message : String(error) });
+      if (temporary) await fs.rm(temporary, { force: true }).catch(() => {});
+      const message = error instanceof Error ? error.message : String(error);
+      results.push({ name, version, status: 'failed', error: message });
+      sendProgress({ ...current, completed: index + 1, stage: 'failed', error: message });
     }
   }
   return { results, storagePath: root };
