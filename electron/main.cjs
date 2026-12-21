@@ -21,6 +21,23 @@ function safePart(value, label) {
   return value;
 }
 
+const defaultStorageRoot = () => path.join(app.getPath('userData'), 'storage');
+const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
+async function getStorageRoot() {
+  try {
+    const settings = JSON.parse(await fs.readFile(settingsFile(), 'utf8'));
+    if (typeof settings.storageRoot === 'string' && path.isAbsolute(settings.storageRoot)) return path.resolve(settings.storageRoot);
+  } catch (error) { if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error; }
+  return defaultStorageRoot();
+}
+async function saveStorageRoot(storageRoot) {
+  const file = settingsFile();
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  const temp = `${file}.${process.pid}.tmp`;
+  await fs.writeFile(temp, JSON.stringify({ storageRoot }, null, 2), { flag: 'w' });
+  await fs.rename(temp, file);
+}
+
 function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1400, height: 900, minWidth: 1040, minHeight: 680,
@@ -41,9 +58,20 @@ ipcMain.handle('cratevault:select-project', async () => {
   return result.canceled ? null : result.filePaths[0];
 });
 
+ipcMain.handle('cratevault:get-storage-location', async () => ({ root: await getStorageRoot(), crates: path.join(await getStorageRoot(), 'crates') }));
+ipcMain.handle('cratevault:choose-storage-location', async () => {
+  const current = await getStorageRoot();
+  const result = await dialog.showOpenDialog(mainWindow, { title: 'Choose CrateVault storage folder', defaultPath: current, properties: ['openDirectory', 'createDirectory'] });
+  if (result.canceled || !result.filePaths[0]) return null;
+  const selected = path.resolve(result.filePaths[0]);
+  await fs.mkdir(path.join(selected, 'crates'), { recursive: true });
+  await saveStorageRoot(selected);
+  return { root: selected, crates: path.join(selected, 'crates') };
+});
+
 ipcMain.handle('cratevault:download', async (event, items) => {
   if (!Array.isArray(items) || items.length === 0 || items.length > 5000) throw new Error('Select between 1 and 5,000 crates.');
-  const root = path.join(app.getPath('userData'), 'storage', 'crates');
+  const root = path.join(await getStorageRoot(), 'crates');
   const results = [];
   const sendProgress = (data) => {
     if (!event.sender.isDestroyed()) event.sender.send('cratevault:download-progress', data);
@@ -133,7 +161,7 @@ ipcMain.handle('cratevault:export-vendor', async (_event, { items, lockText }) =
     const selected = byKey.get(key);
     if (!selected || typeof pkg.checksum !== 'string' || selected.checksum?.toLowerCase() !== pkg.checksum.toLowerCase()) throw new Error(`Selection is incomplete or checksum differs from Cargo.lock: ${key}. Re-import Cargo.lock before exporting.`);
   }
-  const root = path.join(app.getPath('userData'), 'storage', 'crates');
+  const root = path.join(await getStorageRoot(), 'crates');
   const staging = path.join(os.tmpdir(), `cratevault-vendor-${randomUUID()}`);
   const vendor = path.join(staging, 'vendor');
   await fs.mkdir(vendor, { recursive: true });

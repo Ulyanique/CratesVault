@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add a persisted Windows desktop storage-folder setting; downloads and vendor exports now use the selected archive location.
+
 - Make Projects/Cargo.lock import the default workflow and display exact locked package versions with real download states.
 - Stream download archives to temporary files while reporting per-crate stages and received bytes over a narrow Electron progress event.
 

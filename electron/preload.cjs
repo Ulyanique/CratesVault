@@ -8,5 +8,7 @@ contextBridge.exposeInMainWorld('cratevault', Object.freeze({
     return () => ipcRenderer.removeListener('cratevault:download-progress', listener);
   },
   exportVendor: (items, lockText) => ipcRenderer.invoke('cratevault:export-vendor', { items, lockText }),
-  selectProjectFolder: () => ipcRenderer.invoke('cratevault:select-project')
+  selectProjectFolder: () => ipcRenderer.invoke('cratevault:select-project'),
+  getStorageLocation: () => ipcRenderer.invoke('cratevault:get-storage-location'),
+  chooseStorageLocation: () => ipcRenderer.invoke('cratevault:choose-storage-location')
 }));
