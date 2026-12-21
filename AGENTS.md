@@ -15,3 +15,5 @@ rustc --version
 ```
 
 Do not claim a Cargo workflow is validated unless the corresponding command was actually run. In particular, compiling an extracted crate via a local path does not validate CrateVault's vendor ZIP or a published sparse registry.
+
+A narrow vendor-export smoke test was run in this environment: the Electron IPC export handler was invoked with a valid Cargo.lock and the saved `adler2 2.0.1` archive, the resulting ZIP was extracted into a matching fixture, and `cargo check --locked --offline` passed. This exercises vendor ZIP creation and Cargo's directory-source replacement for one dependency; it does not cover multi-crate dependency graphs, the Windows UI/runtime, registry publication, or a fully isolated server.
