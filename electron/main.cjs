@@ -40,7 +40,7 @@ ipcMain.handle('cratevault:select-project', async () => {
 });
 
 ipcMain.handle('cratevault:download', async (_event, items) => {
-  if (!Array.isArray(items) || items.length === 0 || items.length > 500) throw new Error('Select between 1 and 500 crates.');
+  if (!Array.isArray(items) || items.length === 0 || items.length > 5000) throw new Error('Select between 1 and 5,000 crates.');
   const root = path.join(app.getPath('userData'), 'storage', 'crates');
   const results = [];
   for (const item of items) {
@@ -81,7 +81,7 @@ ipcMain.handle('cratevault:download', async (_event, items) => {
 });
 
 ipcMain.handle('cratevault:export-vendor', async (_event, { items, lockText }) => {
-  if (!Array.isArray(items) || items.length === 0 || items.length > 500) throw new Error('No locked crates selected, or package count exceeds 500.');
+  if (!Array.isArray(items) || items.length === 0 || items.length > 5000) throw new Error('No locked crates selected, or package count exceeds 5,000.');
   if (typeof lockText !== 'string' || lockText.length > 5 * 1024 * 1024) throw new Error('Cargo.lock is missing or exceeds 5 MB. Re-import the lockfile.');
   const lock = parseToml(lockText);
   if (!Array.isArray(lock.package)) throw new Error('Cargo.lock has no [[package]] entries.');
