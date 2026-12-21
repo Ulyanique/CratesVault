@@ -21,7 +21,14 @@ function safePart(value, label) {
   return value;
 }
 
-const defaultStorageRoot = () => path.join(app.getPath('userData'), 'storage');
+const defaultStorageRoot = () => {
+  const repoRoot = process.env.CRATEVAULT_REPO_ROOT;
+  if (repoRoot && path.isAbsolute(repoRoot)) return path.resolve(repoRoot);
+  // In development, keep archives alongside the CrateVault checkout so they can
+  // be reviewed and committed to the public crate repository. Packaged apps are
+  // usually installed in a read-only location, so use a writable user directory.
+  return app.isPackaged ? path.join(app.getPath('userData'), 'storage') : app.getAppPath();
+};
 const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
 async function getStorageRoot() {
   try {
