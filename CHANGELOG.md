@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Default to a focused minimal project workflow; reveal registry browsing, collections, storage, settings, downloads, and selection details only in Advanced mode.
+
 - Make Downloads show the active queue progress and the latest per-crate results; make Storage report the selected archive directory, count, and bytes used.
 - Add selection-panel collapse and filtering, and require confirmation before clearing the entire selection.
 - Keep Projects and Cargo.lock as the primary workflow; persist the lockfile's display name across reloads.
