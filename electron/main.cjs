@@ -345,7 +345,8 @@ ipcMain.handle('cratevault:rebuild-registry-index', async (event) => {
   return { indexed, crateNames: groups.length, errors, indexUrl };
 });
 
-ipcMain.handle('cratevault:verify-published-registry', async (event) => {
+ipcMain.handle('cratevault:verify-published-registry', async (event, options = {}) => {
+  const deep = options?.deep === true;
   const storedSettings = await getRegistrySettings();
   const settings = validateRegistrySettings(storedSettings.repository, storedSettings.branch);
   const base = `https://raw.githubusercontent.com/${settings.repository}/${settings.branch}`;
@@ -409,12 +410,33 @@ ipcMain.handle('cratevault:verify-published-registry', async (event) => {
     const downloadUrl = new URL(download);
     const expectedBase = new URL(`${base}/crates/`);
     if (downloadUrl.origin !== expectedBase.origin || !downloadUrl.pathname.startsWith(expectedBase.pathname)) throw new Error('Published download URL points outside the configured GitHub repository.');
-    let response = await fetch(downloadUrl, { method: 'HEAD', headers: { 'User-Agent': USER_AGENT }, redirect: 'error', signal: AbortSignal.timeout(30000) });
-    if (response.status === 405 || response.status === 501) {
-      response = await fetch(downloadUrl, { headers: { 'User-Agent': USER_AGENT, Range: 'bytes=0-0' }, redirect: 'error', signal: AbortSignal.timeout(30000) });
-      await response.body?.cancel();
+    if (!deep) {
+      let response = await fetch(downloadUrl, { method: 'HEAD', headers: { 'User-Agent': USER_AGENT }, redirect: 'error', signal: AbortSignal.timeout(30000) });
+      if (response.status === 405 || response.status === 501) {
+        response = await fetch(downloadUrl, { headers: { 'User-Agent': USER_AGENT, Range: 'bytes=0-0' }, redirect: 'error', signal: AbortSignal.timeout(30000) });
+        await response.body?.cancel();
+      }
+      if (!response.ok) throw new Error(`Published crate archive returned HTTP ${response.status}.`);
+      return;
     }
+
+    const response = await fetch(downloadUrl, { headers: { 'User-Agent': USER_AGENT }, redirect: 'error', signal: AbortSignal.timeout(120000) });
     if (!response.ok) throw new Error(`Published crate archive returned HTTP ${response.status}.`);
+    if (!response.body) throw new Error('Published archive response did not contain a readable body.');
+    const expectedBytes = Number(response.headers.get('content-length')) || undefined;
+    const downloadHash = crypto.createHash('sha256');
+    let bytes = 0;
+    let lastReport = 0;
+    for await (const chunk of Readable.fromWeb(response.body)) {
+      downloadHash.update(chunk);
+      bytes += chunk.length;
+      const now = Date.now();
+      if (now - lastReport >= 150) {
+        lastReport = now;
+        send({ completed, total: archives.length, name: item.name, version: item.version, stage: 'downloading', bytes, contentLength: expectedBytes });
+      }
+    }
+    if (downloadHash.digest('hex') !== record.cksum.toLowerCase()) throw new Error('Published crate archive bytes do not match the sparse index checksum.');
   }
   async function worker() {
     while (true) {

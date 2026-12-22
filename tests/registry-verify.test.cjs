@@ -48,18 +48,23 @@ function verifyEvent() {
   return { progress, event: { sender: { isDestroyed: () => false, send: (_channel, value) => progress.push(value) } } };
 }
 
-test('verifies published config, sparse record checksum, and crate URL', async t => {
-  const fixture = await createFixture(t);
-  const requests = [];
+function mockRegistryFetch(fixture, { archiveBytes = fixture.archive, record = fixture.record, requests = [] } = {}) {
   global.fetch = async (url, options = {}) => {
     requests.push({ url: String(url), method: options.method || 'GET' });
     if (String(url) === `${fixture.base}/index/config.json`) {
       return Response.json({ dl: `${fixture.base}/crates/{crate}/{version}.crate` });
     }
-    if (String(url) === `${fixture.base}/index/ad/le/adler2`) return new Response(JSON.stringify(fixture.record));
-    if (options.method === 'HEAD' && String(url) === `${fixture.base}/crates/adler2/2.0.1.crate`) return new Response(null, { status: 200 });
+    if (String(url) === `${fixture.base}/index/ad/le/adler2`) return new Response(JSON.stringify(record));
+    if (String(url) === `${fixture.base}/crates/adler2/2.0.1.crate` && options.method === 'HEAD') return new Response(null, { status: 200 });
+    if (String(url) === `${fixture.base}/crates/adler2/2.0.1.crate` && options.method !== 'HEAD') return new Response(archiveBytes, { status: 200 });
     return new Response('unexpected request', { status: 404 });
   };
+  return requests;
+}
+
+test('verifies published config, sparse record checksum, and crate URL', async t => {
+  const fixture = await createFixture(t);
+  const requests = mockRegistryFetch(fixture);
   const { event, progress } = verifyEvent();
 
   const result = await handlers.get('cratevault:verify-published-registry')(event);
@@ -71,15 +76,33 @@ test('verifies published config, sparse record checksum, and crate URL', async t
   assert.ok(progress.some(item => item.stage === 'verified' && item.version === '2.0.1'));
 });
 
+test('deep verification hashes the complete published archive stream', async t => {
+  const fixture = await createFixture(t);
+  const requests = mockRegistryFetch(fixture);
+  const { event, progress } = verifyEvent();
+
+  const result = await handlers.get('cratevault:verify-published-registry')(event, { deep: true });
+
+  assert.equal(result.checked, 1);
+  assert.deepEqual(result.errors, []);
+  assert.ok(requests.some(request => request.method === 'GET' && request.url.endsWith('/crates/adler2/2.0.1.crate')));
+  assert.ok(progress.some(item => item.stage === 'verified' && item.version === '2.0.1'));
+});
+
+test('deep verification detects remote archive bytes that do not match the sparse checksum', async t => {
+  const fixture = await createFixture(t);
+  mockRegistryFetch(fixture, { archiveBytes: Buffer.from('tampered public archive') });
+
+  const result = await handlers.get('cratevault:verify-published-registry')(verifyEvent().event, { deep: true });
+
+  assert.equal(result.checked, 0);
+  assert.equal(result.errors.length, 1);
+  assert.match(result.errors[0].error, /archive bytes do not match the sparse index checksum/);
+});
+
 test('reports a mismatch between the published index and local archive', async t => {
   const fixture = await createFixture(t);
-  global.fetch = async url => {
-    if (String(url) === `${fixture.base}/index/config.json`) return Response.json({ dl: `${fixture.base}/crates/{crate}/{version}.crate` });
-    if (String(url) === `${fixture.base}/index/ad/le/adler2`) {
-      return new Response(JSON.stringify({ ...fixture.record, cksum: 'f'.repeat(64) }));
-    }
-    throw new Error('Archive should not be requested after a checksum mismatch.');
-  };
+  mockRegistryFetch(fixture, { record: { ...fixture.record, cksum: 'f'.repeat(64) } });
 
   const result = await handlers.get('cratevault:verify-published-registry')(verifyEvent().event);
 
