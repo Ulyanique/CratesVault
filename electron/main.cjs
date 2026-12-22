@@ -14,6 +14,7 @@ const { parse: parseToml } = require('smol-toml');
 const USER_AGENT = 'CrateVault/0.1 (local Rust dependency manager)';
 let mainWindow;
 const activeRegistryVerifications = new Map();
+const activeDownloads = new Map();
 
 function isCratesIoRegistrySource(source) {
   return source === 'registry+https://github.com/rust-lang/crates.io-index' || source === 'sparse+https://index.crates.io/';
@@ -80,11 +81,11 @@ function sparseIndexPath(name) {
   if (crate.length === 3) return `3/${crate[0]}/${crate}`;
   return `${crate.slice(0, 2)}/${crate.slice(2, 4)}/${crate}`;
 }
-async function upstreamIndexLines(name, cache) {
+async function upstreamIndexLines(name, cache, signal) {
   const crate = name.toLowerCase();
   if (!cache.has(crate)) {
     const url = `https://index.crates.io/${sparseIndexPath(crate)}`;
-    const response = await fetch(url, { headers: { 'User-Agent': USER_AGENT }, signal: AbortSignal.timeout(30000) });
+    const response = await fetch(url, { headers: { 'User-Agent': USER_AGENT }, signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(30000)]) : AbortSignal.timeout(30000) });
     if (!response.ok) throw new Error(`crates.io sparse index returned ${response.status} for ${name} (${response.statusText}).`);
     const text = await response.text();
     const records = text.split(/\r?\n/).filter(Boolean).map(line => {
@@ -212,6 +213,12 @@ ipcMain.handle('cratevault:choose-storage-location', async () => {
 
 ipcMain.handle('cratevault:download', async (event, items) => {
   if (!Array.isArray(items) || items.length === 0 || items.length > 5000) throw new Error('Select between 1 and 5,000 crates.');
+  if (activeDownloads.has(event.sender.id)) throw new Error('A crate download is already running in this window.');
+  const controller = new AbortController();
+  activeDownloads.set(event.sender.id, controller);
+  const cancelOnDestroy = () => controller.abort();
+  event.sender.once?.('destroyed', cancelOnDestroy);
+  try {
   const storageRoot = await getStorageRoot();
   const root = path.join(storageRoot, 'crates');
   const registrySettings = await getRegistrySettings();
@@ -223,6 +230,7 @@ ipcMain.handle('cratevault:download', async (event, items) => {
   };
   sendProgress({ completed: 0, total: items.length, stage: 'starting' });
   for (let index = 0; index < items.length; index++) {
+    if (controller.signal.aborted) break;
     const item = items[index];
     let name = typeof item?.name === 'string' ? item.name : 'crate';
     let version = typeof item?.version === 'string' ? item.version : '';
@@ -237,7 +245,7 @@ ipcMain.handle('cratevault:download', async (event, items) => {
       destination = path.join(dir, `${version}.crate`);
       temporary = `${destination}.${process.pid}.part`;
       await fs.mkdir(dir, { recursive: true });
-      const records = await upstreamIndexLines(name, indexCache);
+      const records = await upstreamIndexLines(name, indexCache, controller.signal);
       const indexEntry = records.find(entry => entry.record.name.toLowerCase() === name.toLowerCase() && entry.record.vers === version);
       if (!indexEntry || typeof indexEntry.record.cksum !== 'string' || !/^[a-f0-9]{64}$/i.test(indexEntry.record.cksum)) throw new Error(`Version ${version} was not found in the crates.io sparse index.`);
       const checksum = indexEntry.record.cksum.toLowerCase();
@@ -255,7 +263,7 @@ ipcMain.handle('cratevault:download', async (event, items) => {
       } catch (error) { if (error.code !== 'ENOENT') throw error; }
       const url = `https://static.crates.io/crates/${encodeURIComponent(name)}/${encodeURIComponent(name)}-${encodeURIComponent(version)}.crate`;
       sendProgress({ ...current, stage: 'connecting' });
-      const response = await fetch(url, { headers: { 'User-Agent': USER_AGENT }, signal: AbortSignal.timeout(120000) });
+      const response = await fetch(url, { headers: { 'User-Agent': USER_AGENT }, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(120000)]) });
       if (!response.ok) throw new Error(`Archive download returned ${response.status}`);
       if (!response.body) throw new Error('Download response did not contain a readable body.');
       const lengthHeader = Number(response.headers.get('content-length'));
@@ -274,7 +282,7 @@ ipcMain.handle('cratevault:download', async (event, items) => {
         }
         callback(null, chunk);
       } });
-      await pipeline(Readable.fromWeb(response.body), meter, createWriteStream(temporary, { flags: 'wx' }));
+      await pipeline(Readable.fromWeb(response.body), meter, createWriteStream(temporary, { flags: 'wx' }), { signal: controller.signal });
       sendProgress({ ...current, stage: 'verifying', bytes, contentLength });
       const actual = hash.digest('hex');
       if (actual !== checksum.toLowerCase()) throw new Error('SHA-256 verification failed; archive was discarded.');
@@ -284,12 +292,27 @@ ipcMain.handle('cratevault:download', async (event, items) => {
       sendProgress({ ...current, completed: index + 1, stage: 'completed', status: 'verified', bytes, contentLength });
     } catch (error) {
       if (temporary) await fs.rm(temporary, { force: true }).catch(() => {});
+      if (controller.signal.aborted) {
+        sendProgress({ ...current, completed: index, stage: 'canceled' });
+        break;
+      }
       const message = error instanceof Error ? error.message : String(error);
       results.push({ name, version, status: 'failed', error: message });
       sendProgress({ ...current, completed: index + 1, stage: 'failed', error: message });
     }
   }
-  return { results, storagePath: root, registryIndexUrl };
+  return { results, storagePath: root, registryIndexUrl, canceled: controller.signal.aborted };
+  } finally {
+    activeDownloads.delete(event.sender.id);
+    event.sender.removeListener?.('destroyed', cancelOnDestroy);
+  }
+});
+
+ipcMain.handle('cratevault:cancel-download', (event) => {
+  const controller = activeDownloads.get(event.sender.id);
+  if (!controller) return false;
+  controller.abort();
+  return true;
 });
 
 ipcMain.handle('cratevault:rebuild-registry-index', async (event) => {

@@ -2,6 +2,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('cratevault', Object.freeze({
   downloadCrates: (items) => ipcRenderer.invoke('cratevault:download', items),
+  cancelDownload: () => ipcRenderer.invoke('cratevault:cancel-download'),
   onDownloadProgress: (callback) => {
     const listener = (_event, progress) => callback(progress);
     ipcRenderer.on('cratevault:download-progress', listener);

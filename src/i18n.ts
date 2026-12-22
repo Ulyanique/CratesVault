@@ -18,6 +18,7 @@ const russian: Record<string, string> = {
   'archives downloaded and verified': 'архивов скачано и проверено', 'PACKAGE': 'ПАКЕТ', 'LOCKED VERSION': 'ЗАКРЕПЛЁННАЯ ВЕРСИЯ', 'STATUS': 'СТАТУС',
   'Verified': 'Проверен', 'Already stored': 'Уже сохранён', 'Failed': 'Ошибка', 'Not downloaded': 'Не скачан',
   'Download crates': 'Скачать crates', 'Get vendor ZIP': 'Получить vendor ZIP', 'Download requires desktop app': 'Скачивание — в приложении', 'ZIP requires desktop app': 'ZIP — в приложении',
+  'Download canceled.': 'Загрузка отменена.', 'Download canceled. Verified archives are kept.': 'Загрузка отменена. Уже проверенные архивы сохранены.', 'Download already stopped.': 'Загрузка уже завершилась.', 'Could not cancel download.': 'Не удалось отменить загрузку.', 'ZIP not created; download canceled.': 'ZIP не создан: загрузка отменена.',
   'Browser mode can read Cargo.lock, but local downloads and ZIP creation require the Windows desktop app.': 'В браузере можно прочитать Cargo.lock, но скачивание и создание ZIP доступны в приложении для Windows.',
   'Import Cargo.lock in the desktop app first.': 'Сначала импортируйте Cargo.lock в приложении.', 'Offline archive downloads are available in the Windows desktop app.': 'Скачивание архивов доступно в приложении для Windows.',
   'Could not prepare the vendor ZIP.': 'Не удалось подготовить vendor ZIP.', 'Could not create vendor package.': 'Не удалось создать vendor-пакет.',
