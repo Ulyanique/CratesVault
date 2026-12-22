@@ -13,7 +13,7 @@
 
 - Add a persisted Windows desktop storage-folder setting; downloads and vendor exports now use the selected archive location.
 
-- Make Projects/Cargo.lock import the default workflow and display exact locked package versions with real download states.
+- Make Projects/Cargo.lock import the default workflow and display exact locked package versions with real download states; detect referenced local/path packages and warn that they are not included in vendor ZIPs.
 - Stream download archives to temporary files while reporting per-crate stages and received bytes over a narrow Electron progress event.
 
 - Added a Cargo-compatible server vendor ZIP export from a Cargo.lock: registry source trees, per-file checksum manifests, Cargo.lock, offline source replacement config, and usage instructions.
