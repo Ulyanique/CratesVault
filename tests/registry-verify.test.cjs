@@ -45,7 +45,7 @@ async function createFixture(t) {
 
 function verifyEvent() {
   const progress = [];
-  return { progress, event: { sender: { isDestroyed: () => false, send: (_channel, value) => progress.push(value) } } };
+  return { progress, event: { sender: { id: 77, isDestroyed: () => false, send: (_channel, value) => progress.push(value) } } };
 }
 
 function mockRegistryFetch(fixture, { archiveBytes = fixture.archive, record = fixture.record, requests = [] } = {}) {
@@ -98,6 +98,31 @@ test('deep verification detects remote archive bytes that do not match the spars
   assert.equal(result.checked, 0);
   assert.equal(result.errors.length, 1);
   assert.match(result.errors[0].error, /archive bytes do not match the sparse index checksum/);
+});
+
+test('can cancel a long-running streamed verification', async t => {
+  const fixture = await createFixture(t);
+  let archiveRequestStarted;
+  const started = new Promise(resolve => { archiveRequestStarted = resolve; });
+  global.fetch = async (url, options = {}) => {
+    if (String(url) === `${fixture.base}/index/config.json`) return Response.json({ dl: `${fixture.base}/crates/{crate}/{version}.crate` });
+    if (String(url) === `${fixture.base}/index/ad/le/adler2`) return new Response(JSON.stringify(fixture.record));
+    if (String(url) === `${fixture.base}/crates/adler2/2.0.1.crate`) {
+      archiveRequestStarted();
+      return new Promise((_resolve, reject) => options.signal.addEventListener('abort', () => reject(options.signal.reason), { once: true }));
+    }
+    throw new Error(`Unexpected URL ${url}`);
+  };
+  const { event } = verifyEvent();
+  const verification = handlers.get('cratevault:verify-published-registry')(event, { deep: true });
+  await started;
+
+  assert.equal(await handlers.get('cratevault:cancel-registry-verification')(event), true);
+  const result = await verification;
+
+  assert.equal(result.cancelled, true);
+  assert.equal(result.checked, 0);
+  assert.deepEqual(result.errors, []);
 });
 
 test('reports a mismatch between the published index and local archive', async t => {

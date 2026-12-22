@@ -13,6 +13,7 @@ const { parse: parseToml } = require('smol-toml');
 
 const USER_AGENT = 'CrateVault/0.1 (local Rust dependency manager)';
 let mainWindow;
+const activeRegistryVerifications = new Map();
 
 function isCratesIoRegistrySource(source) {
   return source === 'registry+https://github.com/rust-lang/crates.io-index' || source === 'sparse+https://index.crates.io/';
@@ -346,12 +347,18 @@ ipcMain.handle('cratevault:rebuild-registry-index', async (event) => {
 });
 
 ipcMain.handle('cratevault:verify-published-registry', async (event, options = {}) => {
+  const senderId = event.sender.id;
+  if (activeRegistryVerifications.has(senderId)) throw new Error('A registry verification is already running in this window.');
+  const controller = new AbortController();
+  activeRegistryVerifications.set(senderId, controller);
+  try {
   const deep = options?.deep === true;
+  const fetchSignal = timeout => AbortSignal.any([controller.signal, AbortSignal.timeout(timeout)]);
   const storedSettings = await getRegistrySettings();
   const settings = validateRegistrySettings(storedSettings.repository, storedSettings.branch);
   const base = `https://raw.githubusercontent.com/${settings.repository}/${settings.branch}`;
   const indexUrl = `${base}/index/`;
-  const configResponse = await fetch(`${indexUrl}config.json`, { headers: { 'User-Agent': USER_AGENT }, redirect: 'error', signal: AbortSignal.timeout(30000) });
+  const configResponse = await fetch(`${indexUrl}config.json`, { headers: { 'User-Agent': USER_AGENT }, redirect: 'error', signal: fetchSignal(30000) });
   if (!configResponse.ok) throw new Error(`Published registry config returned HTTP ${configResponse.status}. Check the repository, branch, and published index/config.json.`);
   let config;
   try { config = await configResponse.json(); }
@@ -379,7 +386,7 @@ ipcMain.handle('cratevault:verify-published-registry', async (event, options = {
   const getPublishedRecords = name => {
     const key = name.toLowerCase();
     if (!indexCache.has(key)) indexCache.set(key, (async () => {
-      const response = await fetch(`${indexUrl}${sparseIndexPath(name)}`, { headers: { 'User-Agent': USER_AGENT }, redirect: 'error', signal: AbortSignal.timeout(30000) });
+      const response = await fetch(`${indexUrl}${sparseIndexPath(name)}`, { headers: { 'User-Agent': USER_AGENT }, redirect: 'error', signal: fetchSignal(30000) });
       if (!response.ok) throw new Error(`Published sparse index returned HTTP ${response.status}.`);
       return (await response.text()).split(/\r?\n/).filter(Boolean).map(line => JSON.parse(line));
     })());
@@ -411,16 +418,16 @@ ipcMain.handle('cratevault:verify-published-registry', async (event, options = {
     const expectedBase = new URL(`${base}/crates/`);
     if (downloadUrl.origin !== expectedBase.origin || !downloadUrl.pathname.startsWith(expectedBase.pathname)) throw new Error('Published download URL points outside the configured GitHub repository.');
     if (!deep) {
-      let response = await fetch(downloadUrl, { method: 'HEAD', headers: { 'User-Agent': USER_AGENT }, redirect: 'error', signal: AbortSignal.timeout(30000) });
+      let response = await fetch(downloadUrl, { method: 'HEAD', headers: { 'User-Agent': USER_AGENT }, redirect: 'error', signal: fetchSignal(30000) });
       if (response.status === 405 || response.status === 501) {
-        response = await fetch(downloadUrl, { headers: { 'User-Agent': USER_AGENT, Range: 'bytes=0-0' }, redirect: 'error', signal: AbortSignal.timeout(30000) });
+        response = await fetch(downloadUrl, { headers: { 'User-Agent': USER_AGENT, Range: 'bytes=0-0' }, redirect: 'error', signal: fetchSignal(30000) });
         await response.body?.cancel();
       }
       if (!response.ok) throw new Error(`Published crate archive returned HTTP ${response.status}.`);
       return;
     }
 
-    const response = await fetch(downloadUrl, { headers: { 'User-Agent': USER_AGENT }, redirect: 'error', signal: AbortSignal.timeout(120000) });
+    const response = await fetch(downloadUrl, { headers: { 'User-Agent': USER_AGENT }, redirect: 'error', signal: fetchSignal(120000) });
     if (!response.ok) throw new Error(`Published crate archive returned HTTP ${response.status}.`);
     if (!response.body) throw new Error('Published archive response did not contain a readable body.');
     const expectedBytes = Number(response.headers.get('content-length')) || undefined;
@@ -439,18 +446,33 @@ ipcMain.handle('cratevault:verify-published-registry', async (event, options = {
     if (downloadHash.digest('hex') !== record.cksum.toLowerCase()) throw new Error('Published crate archive bytes do not match the sparse index checksum.');
   }
   async function worker() {
-    while (true) {
+    while (!controller.signal.aborted) {
       const index = cursor++;
       if (index >= archives.length) return;
       const item = archives[index];
       try { await checkArchive(item); checked++; }
-      catch (error) { errors.push({ name: item.name, version: item.version, error: error instanceof Error ? error.message : String(error) }); }
+      catch (error) {
+        if (controller.signal.aborted) return;
+        errors.push({ name: item.name, version: item.version, error: error instanceof Error ? error.message : String(error) });
+      }
       completed++;
       send({ completed, total: archives.length, name: item.name, version: item.version, stage: errors.some(itemError => itemError.name === item.name && itemError.version === item.version) ? 'failed' : 'verified' });
     }
   }
   await Promise.all(Array.from({ length: concurrency }, () => worker()));
-  return { checked, total: archives.length, errors, indexUrl, repository: settings.repository, branch: settings.branch };
+  return { checked, total: archives.length, errors, cancelled: controller.signal.aborted, indexUrl, repository: settings.repository, branch: settings.branch };
+  } catch (error) {
+    if (controller.signal.aborted) return { checked: 0, total: 0, errors: [], cancelled: true, indexUrl: '', repository: '', branch: '' };
+    throw error;
+  } finally {
+    if (activeRegistryVerifications.get(senderId) === controller) activeRegistryVerifications.delete(senderId);
+  }
+});
+ipcMain.handle('cratevault:cancel-registry-verification', (event) => {
+  const controller = activeRegistryVerifications.get(event.sender.id);
+  if (!controller) return false;
+  controller.abort();
+  return true;
 });
 
 ipcMain.handle('cratevault:export-vendor', async (_event, { items, lockText }) => {

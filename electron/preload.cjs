@@ -16,6 +16,7 @@ contextBridge.exposeInMainWorld('cratevault', Object.freeze({
   rebuildRegistryIndex: () => ipcRenderer.invoke('cratevault:rebuild-registry-index'),
   verifyPublishedRegistry: () => ipcRenderer.invoke('cratevault:verify-published-registry', { deep: false }),
   verifyPublishedRegistryBytes: () => ipcRenderer.invoke('cratevault:verify-published-registry', { deep: true }),
+  cancelRegistryVerification: () => ipcRenderer.invoke('cratevault:cancel-registry-verification'),
   onRegistryProgress: (callback) => {
     const listener = (_event, progress) => callback(progress);
     ipcRenderer.on('cratevault:index-progress', listener);

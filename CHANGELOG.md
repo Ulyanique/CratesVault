@@ -5,7 +5,7 @@
 - Stage a proposed Windows 2022 workflow at `workflows-updates/windows-build.yml` for manual installation; it runs regression tests, builds the x64 NSIS installer, and uploads it as a short-lived artifact when activated.
 
 - Generate a static sparse-registry index/config for checksum-verified crate archives so public GitHub repositories can serve selected versions to Cargo projects.
-- Add Settings fields for the public registry owner/repository and branch, plus Storage actions to build and verify the published index/archive URLs. Rebuilds replace per-crate version records from verified archives and prune stale entries, preserving prior entries for crates whose rebuild failed; verification checks public index records against local checksums and confirms configured archive URLs respond; an opt-in byte mode streams published archives and hashes them against the sparse index.
+- Add Settings fields for the public registry owner/repository and branch, plus Storage actions to build and verify the published index/archive URLs. Rebuilds replace per-crate version records from verified archives and prune stale entries, preserving prior entries for crates whose rebuild failed; verification checks public index records against local checksums and confirms configured archive URLs respond; an opt-in, cancellable byte mode streams published archives and hashes them against the sparse index.
 
 - Add automated regression coverage for sparse-index pruning/checksum failures, vendor ZIP integrity and source exclusions, Cargo.lock path-dependency detection, and published-registry verification.
 
