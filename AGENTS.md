@@ -2,7 +2,7 @@
 
 ## Project checks
 
-Run `npm test` for the Node.js regression suite and `npm run build` for the production UI build. The tests mock Electron IPC and the upstream crates.io index; they cover index pruning, preservation of prior records on checksum failure, and vendor ZIP export/checksum rejection. They do not make a live upstream request.
+Run `npm test` for the Node.js regression suite and `npm run build` for the production UI build. The tests mock Electron IPC and the upstream crates.io index; they cover index pruning, preservation of prior records on checksum failure, vendor ZIP export/checksum rejection, and explicit exclusion of Git/alternate-registry lockfile sources. They do not make a live upstream request.
 
 ## Rust/Cargo toolchain
 

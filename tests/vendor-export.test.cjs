@@ -75,3 +75,16 @@ test('vendor export rejects an archive that differs from Cargo.lock checksum', a
   }), /checksum differs from Cargo\.lock/);
   await assert.rejects(fs.stat(path.join(fixture.root, 'offline-vendor.zip')), { code: 'ENOENT' });
 });
+
+test('vendor export explicitly rejects Git and alternate registry lockfile sources', async t => {
+  for (const source of ['git+https://github.com/example/lib#abc123', 'registry+https://example.org/index']) {
+    const fixture = await createFixture(t);
+    const lockText = fixture.lockText.replace('registry+https://github.com/rust-lang/crates.io-index', source);
+
+    await assert.rejects(handlers.get('cratevault:export-vendor')({}, {
+      items: [{ name: fixture.crateName, version: fixture.version, checksum: fixture.checksum }],
+      lockText
+    }), /Git or non-crates\.io registry package/);
+    await assert.rejects(fs.stat(path.join(fixture.root, 'offline-vendor.zip')), { code: 'ENOENT' });
+  }
+});
