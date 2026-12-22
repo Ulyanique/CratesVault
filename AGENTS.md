@@ -1,5 +1,9 @@
 # Agent environment notes
 
+## Project checks
+
+Run `npm test` for the Node.js regression suite and `npm run build` for the production UI build. The sparse-index suite mocks Electron IPC and the upstream crates.io index; it covers index pruning and preservation of prior records on checksum failure, not a live upstream request.
+
 ## Rust/Cargo toolchain
 
 This workspace can use the PyPI-bundled Linux toolchain `arena-rust-toolchain==1.97.0` when `cargo`/`rustc` are not already available. The package includes Rust, Cargo, Clippy, rustfmt, and `wasm32-unknown-unknown`; it does not include rustdoc.
