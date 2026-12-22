@@ -1,0 +1,1 @@
+{"name":"type-map","vers":"0.5.1","deps":[{"name":"rustc-hash","req":"^2","features":[],"optional":false,"default_features":true,"target":null,"kind":"normal"}],"cksum":"cb30dbbd9036155e74adad6812e9898d03ec374946234fbcebd5dfc7b9187b90","features":{},"yanked":false,"pubtime":"2025-05-22T12:32:51Z"}

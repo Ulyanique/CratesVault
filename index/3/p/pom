@@ -1,0 +1,1 @@
+{"name":"pom","vers":"3.4.0","deps":[{"name":"bstr","req":"^1.1.0","features":[],"optional":false,"default_features":true,"target":null,"kind":"normal"}],"cksum":"6c972d8f86e943ad532d0b04e8965a749ad1d18bb981a9c7b3ae72fe7fd7744b","features":{"default":["utf8"],"trace":[],"utf8":[]},"yanked":false,"pubtime":"2024-03-06T08:47:57Z"}
