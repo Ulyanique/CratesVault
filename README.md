@@ -11,7 +11,7 @@ npm install
 npm run dev
 ```
 
-Open the URL printed by Vite. The app opens in a minimal project-preparation view; use **Advanced mode** to reveal Browse, Collections, Downloads, Storage, Settings, and the selection panel. Search requests go directly to the public crates.io API. Selected crates and saved collections persist in this browser's local storage. Browser mode cannot access local folders or download/store `.crate` archives.
+Open the URL printed by Vite. The default Russian Simple mode starts with a Cargo.lock drop zone; dropping the file loads its exact crates, while manual file selection is available below as a fallback. After import, choose **Download crates** or **Get vendor ZIP**. Use the RU/EN toggle to switch languages. **Advanced mode** reveals Browse, Collections, Downloads, Storage, Settings, and the selection panel. Search requests go directly to the public crates.io API. Selected crates and saved collections persist in this browser's local storage. Browser mode can parse Cargo.lock but cannot access local folders or download/store `.crate` archives.
 
 ## Windows desktop app (early prototype)
 
