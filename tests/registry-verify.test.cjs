@@ -123,6 +123,7 @@ test('can cancel a long-running streamed verification', async t => {
   assert.equal(result.cancelled, true);
   assert.equal(result.checked, 0);
   assert.deepEqual(result.errors, []);
+  assert.equal(await handlers.get('cratevault:cancel-registry-verification')(event), false);
 });
 
 test('reports a mismatch between the published index and local archive', async t => {

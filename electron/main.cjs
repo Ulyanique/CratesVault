@@ -350,6 +350,8 @@ ipcMain.handle('cratevault:verify-published-registry', async (event, options = {
   const senderId = event.sender.id;
   if (activeRegistryVerifications.has(senderId)) throw new Error('A registry verification is already running in this window.');
   const controller = new AbortController();
+  const cancelOnDestroy = () => controller.abort();
+  event.sender.once?.('destroyed', cancelOnDestroy);
   activeRegistryVerifications.set(senderId, controller);
   try {
   const deep = options?.deep === true;
@@ -465,6 +467,7 @@ ipcMain.handle('cratevault:verify-published-registry', async (event, options = {
     if (controller.signal.aborted) return { checked: 0, total: 0, errors: [], cancelled: true, indexUrl: '', repository: '', branch: '' };
     throw error;
   } finally {
+    event.sender.removeListener?.('destroyed', cancelOnDestroy);
     if (activeRegistryVerifications.get(senderId) === controller) activeRegistryVerifications.delete(senderId);
   }
 });
