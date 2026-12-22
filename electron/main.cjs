@@ -89,19 +89,55 @@ async function upstreamIndexLines(name, cache) {
   }
   return cache.get(crate);
 }
-async function storeSparseRecord(storageRoot, name, recordLine) {
+async function writeSparseRecords(storageRoot, name, recordLines, { merge = true } = {}) {
   const relative = sparseIndexPath(name);
   const file = path.join(storageRoot, 'index', ...relative.split('/'));
   await fs.mkdir(path.dirname(file), { recursive: true });
   let records = [];
-  try { records = (await fs.readFile(file, 'utf8')).split(/\r?\n/).filter(Boolean); }
-  catch (error) { if (error.code !== 'ENOENT') throw error; }
-  const record = JSON.parse(recordLine);
-  const existing = new Map(records.map(line => { const parsed = JSON.parse(line); return [parsed.vers, line]; }));
-  existing.set(record.vers, recordLine);
+  if (merge) {
+    try { records = (await fs.readFile(file, 'utf8')).split(/\r?\n/).filter(Boolean); }
+    catch (error) { if (error.code !== 'ENOENT') throw error; }
+  }
+  const byVersion = new Map(records.map(line => { const parsed = JSON.parse(line); return [parsed.vers, line]; }));
+  for (const line of recordLines) {
+    const record = JSON.parse(line);
+    byVersion.set(record.vers, line);
+  }
   const temp = `${file}.${process.pid}.tmp`;
-  await fs.writeFile(temp, `${[...existing.values()].join('\n')}\n`);
+  await fs.writeFile(temp, `${[...byVersion.values()].join('\n')}\n`);
   await fs.rename(temp, file);
+}
+async function storeSparseRecord(storageRoot, name, recordLine) {
+  return writeSparseRecords(storageRoot, name, [recordLine]);
+}
+async function pruneSparseIndex(storageRoot, archivesByName, failedNames) {
+  const indexRoot = path.join(storageRoot, 'index');
+  async function visit(dir) {
+    let entries;
+    try { entries = await fs.readdir(dir, { withFileTypes: true }); }
+    catch (error) { if (error.code === 'ENOENT') return; throw error; }
+    for (const entry of entries) {
+      const file = path.join(dir, entry.name);
+      if (entry.isDirectory() && !entry.isSymbolicLink()) { await visit(file); continue; }
+      if (!entry.isFile() || entry.name === 'config.json') continue;
+      const lines = (await fs.readFile(file, 'utf8')).split(/\r?\n/).filter(Boolean);
+      const retained = lines.filter(line => {
+        const record = JSON.parse(line);
+        const key = typeof record.name === 'string' ? record.name.toLowerCase() : '';
+        if (failedNames.has(key)) return true;
+        const available = archivesByName.get(key);
+        return Boolean(available && available.some(item => item.version === record.vers));
+      });
+      if (retained.length) {
+        if (retained.length !== lines.length) {
+          const temp = `${file}.${process.pid}.tmp`;
+          await fs.writeFile(temp, `${retained.join('\n')}\n`);
+          await fs.rename(temp, file);
+        }
+      } else await fs.rm(file, { force: true });
+    }
+  }
+  await visit(indexRoot);
 }
 
 function createWindow() {
@@ -274,6 +310,7 @@ ipcMain.handle('cratevault:rebuild-registry-index', async (event) => {
   }
   const cache = new Map();
   const errors = [];
+  const failedNames = new Set();
   let indexed = 0;
   for (let i = 0; i < groups.length; i++) {
     const [, name] = groups[i];
@@ -281,22 +318,26 @@ ipcMain.handle('cratevault:rebuild-registry-index', async (event) => {
     send({ completed: i, total: groups.length, name, stage: 'fetching' });
     try {
       const records = await upstreamIndexLines(name, cache);
+      const recordLines = [];
       for (const item of byName.get(name.toLowerCase())) {
         const entry = records.find(candidate => candidate.record.vers === item.version);
         if (!entry || typeof entry.record.cksum !== 'string') throw new Error(`No crates.io index record for ${item.name} ${item.version}.`);
         const hash = crypto.createHash('sha256');
         for await (const chunk of require('node:fs').createReadStream(item.path)) hash.update(chunk);
         if (hash.digest('hex') !== entry.record.cksum.toLowerCase()) throw new Error(`Checksum mismatch for ${item.name} ${item.version}; archive was not indexed.`);
-        await storeSparseRecord(storageRoot, item.name, entry.line);
-        indexed++;
+        recordLines.push(entry.line);
       }
+      await writeSparseRecords(storageRoot, name, recordLines, { merge: false });
+      indexed += recordLines.length;
       send({ completed: i + 1, total: groups.length, name, stage: 'completed', status: 'indexed' });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
+      failedNames.add(name.toLowerCase());
       errors.push({ name, error: message });
       send({ completed: i + 1, total: groups.length, name, stage: 'failed', error: message });
     }
   }
+  await pruneSparseIndex(storageRoot, byName, failedNames);
   return { indexed, crateNames: groups.length, errors, indexUrl };
 });
 
