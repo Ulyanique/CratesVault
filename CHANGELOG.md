@@ -9,7 +9,7 @@
 
 - Add automated regression coverage for sparse-index pruning/checksum failures, vendor ZIP integrity and source exclusions, Cargo.lock path-dependency detection, and published-registry verification.
 
-- Default to a focused minimal project workflow; reveal registry browsing, collections, storage, settings, downloads, and selection details only in Advanced mode.
+- Keep the first screen focused on Cargo.lock → crate list → download or vendor ZIP. Hide redundant desktop/browser status in Simple mode, show the full lockfile package list in a scrollable area, and leave browsing, collections, storage, settings, and selection management for Advanced mode.
 
 - Make Downloads show the active queue progress and the latest per-crate results; make Storage report the selected archive directory, count, and bytes used.
 - Add selection-panel collapse and filtering, and require confirmation before clearing the entire selection.
