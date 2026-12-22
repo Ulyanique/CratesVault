@@ -6,8 +6,9 @@ const helper = import('../src/cargoLock.js');
 test('does not count the local workspace root, but counts referenced path packages', async () => {
   const { countUnsupportedCargoLockPackages } = await helper;
   const packages = [
-    { name: 'workspace-root', version: '0.1.0', dependencies: ['local-util 0.2.0', 'serde 1.0.0 (registry+https://github.com/rust-lang/crates.io-index)'] },
+    { name: 'workspace-root', version: '0.1.0', dependencies: ['local-util', 'serde 1.0.0 (registry+https://github.com/rust-lang/crates.io-index)'] },
     { name: 'local-util', version: '0.2.0' },
+    { name: 'serde', version: '1.0.0' },
     { name: 'serde', version: '1.0.0', source: 'registry+https://github.com/rust-lang/crates.io-index', checksum: 'a'.repeat(64) }
   ];
 

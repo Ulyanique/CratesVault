@@ -10,13 +10,13 @@ export const isCratesIoCargoSource = source =>
  */
 export function countUnsupportedCargoLockPackages(packages) {
   if (!Array.isArray(packages)) return 0;
-  const referenced = new Set();
+  const references = [];
   for (const pkg of packages) {
     if (!Array.isArray(pkg.dependencies)) continue;
     for (const dependency of pkg.dependencies) {
       if (typeof dependency !== 'string') continue;
-      const match = /^(.+?)\s+(\d[^ ]*)(?:\s+\(.+\))?$/.exec(dependency);
-      if (match) referenced.add(`${match[1]}@${match[2]}`);
+      const match = /^([^\s]+)(?:\s+(\d[^\s]*))?(?:\s+\((.+)\))?$/.exec(dependency);
+      if (match) references.push({ name: match[1], version: match[2], source: match[3] });
     }
   }
 
@@ -27,7 +27,7 @@ export function countUnsupportedCargoLockPackages(packages) {
     typeof pkg.source !== 'string' &&
     typeof pkg.name === 'string' &&
     typeof pkg.version === 'string' &&
-    referenced.has(`${pkg.name}@${pkg.version}`)
+    references.some(ref => ref.name === pkg.name && ref.source === undefined && (!ref.version || ref.version === pkg.version))
   ).length;
 
   return unsupportedSources + referencedPathPackages;
