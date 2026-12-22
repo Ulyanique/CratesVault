@@ -345,6 +345,92 @@ ipcMain.handle('cratevault:rebuild-registry-index', async (event) => {
   return { indexed, crateNames: groups.length, errors, indexUrl };
 });
 
+ipcMain.handle('cratevault:verify-published-registry', async (event) => {
+  const storedSettings = await getRegistrySettings();
+  const settings = validateRegistrySettings(storedSettings.repository, storedSettings.branch);
+  const base = `https://raw.githubusercontent.com/${settings.repository}/${settings.branch}`;
+  const indexUrl = `${base}/index/`;
+  const configResponse = await fetch(`${indexUrl}config.json`, { headers: { 'User-Agent': USER_AGENT }, redirect: 'error', signal: AbortSignal.timeout(30000) });
+  if (!configResponse.ok) throw new Error(`Published registry config returned HTTP ${configResponse.status}. Check the repository, branch, and published index/config.json.`);
+  let config;
+  try { config = await configResponse.json(); }
+  catch { throw new Error('Published index/config.json is not valid JSON.'); }
+  if (typeof config?.dl !== 'string' || !config.dl.startsWith(`${base}/crates/`) || !config.dl.includes('{crate}') || !config.dl.includes('{version}')) {
+    throw new Error('Published config.json must use this repository/branch and provide {crate} and {version} download placeholders.');
+  }
+
+  const storageRoot = await getStorageRoot();
+  const cratesRoot = path.join(storageRoot, 'crates');
+  const archives = [];
+  try {
+    for (const crateEntry of await fs.readdir(cratesRoot, { withFileTypes: true })) {
+      if (!crateEntry.isDirectory() || crateEntry.isSymbolicLink()) continue;
+      for (const archiveEntry of await fs.readdir(path.join(cratesRoot, crateEntry.name), { withFileTypes: true })) {
+        if (!archiveEntry.isFile() || !archiveEntry.name.endsWith('.crate')) continue;
+        const archivePath = path.join(cratesRoot, crateEntry.name, archiveEntry.name);
+        const stat = await fs.lstat(archivePath);
+        if (stat.isFile() && !stat.isSymbolicLink()) archives.push({ name: crateEntry.name, version: archiveEntry.name.slice(0, -6), path: archivePath });
+      }
+    }
+  } catch (error) { if (error.code !== 'ENOENT') throw error; }
+
+  const indexCache = new Map();
+  const getPublishedRecords = name => {
+    const key = name.toLowerCase();
+    if (!indexCache.has(key)) indexCache.set(key, (async () => {
+      const response = await fetch(`${indexUrl}${sparseIndexPath(name)}`, { headers: { 'User-Agent': USER_AGENT }, redirect: 'error', signal: AbortSignal.timeout(30000) });
+      if (!response.ok) throw new Error(`Published sparse index returned HTTP ${response.status}.`);
+      return (await response.text()).split(/\r?\n/).filter(Boolean).map(line => JSON.parse(line));
+    })());
+    return indexCache.get(key);
+  };
+  const progressChannel = 'cratevault:registry-verify-progress';
+  const send = data => { if (!event.sender.isDestroyed()) event.sender.send(progressChannel, data); };
+  let cursor = 0;
+  let completed = 0;
+  let checked = 0;
+  const errors = [];
+  const concurrency = Math.min(6, archives.length);
+  async function checkArchive(item) {
+    const records = await getPublishedRecords(item.name);
+    const record = records.find(candidate => candidate.vers === item.version);
+    if (!record || typeof record.cksum !== 'string' || !/^[a-f0-9]{64}$/i.test(record.cksum)) throw new Error('Published sparse index has no valid checksum record for this version.');
+    const hash = crypto.createHash('sha256');
+    for await (const chunk of require('node:fs').createReadStream(item.path)) hash.update(chunk);
+    if (hash.digest('hex') !== record.cksum.toLowerCase()) throw new Error('Published index checksum differs from the local verified archive. Rebuild and republish the index.');
+
+    const prefix = sparseIndexPath(item.name).split('/').slice(0, -1).join('/');
+    const download = config.dl
+      .replaceAll('{crate}', encodeURIComponent(item.name.toLowerCase()))
+      .replaceAll('{version}', encodeURIComponent(item.version))
+      .replaceAll('{prefix}', prefix)
+      .replaceAll('{lowerprefix}', prefix.toLowerCase());
+    if (/[{}]/.test(download)) throw new Error('Published download URL contains an unsupported placeholder.');
+    const downloadUrl = new URL(download);
+    const expectedBase = new URL(`${base}/crates/`);
+    if (downloadUrl.origin !== expectedBase.origin || !downloadUrl.pathname.startsWith(expectedBase.pathname)) throw new Error('Published download URL points outside the configured GitHub repository.');
+    let response = await fetch(downloadUrl, { method: 'HEAD', headers: { 'User-Agent': USER_AGENT }, redirect: 'error', signal: AbortSignal.timeout(30000) });
+    if (response.status === 405 || response.status === 501) {
+      response = await fetch(downloadUrl, { headers: { 'User-Agent': USER_AGENT, Range: 'bytes=0-0' }, redirect: 'error', signal: AbortSignal.timeout(30000) });
+      await response.body?.cancel();
+    }
+    if (!response.ok) throw new Error(`Published crate archive returned HTTP ${response.status}.`);
+  }
+  async function worker() {
+    while (true) {
+      const index = cursor++;
+      if (index >= archives.length) return;
+      const item = archives[index];
+      try { await checkArchive(item); checked++; }
+      catch (error) { errors.push({ name: item.name, version: item.version, error: error instanceof Error ? error.message : String(error) }); }
+      completed++;
+      send({ completed, total: archives.length, name: item.name, version: item.version, stage: errors.some(itemError => itemError.name === item.name && itemError.version === item.version) ? 'failed' : 'verified' });
+    }
+  }
+  await Promise.all(Array.from({ length: concurrency }, () => worker()));
+  return { checked, total: archives.length, errors, indexUrl, repository: settings.repository, branch: settings.branch };
+});
+
 ipcMain.handle('cratevault:export-vendor', async (_event, { items, lockText }) => {
   if (!Array.isArray(items) || items.length === 0 || items.length > 5000) throw new Error('No locked crates selected, or package count exceeds 5,000.');
   if (typeof lockText !== 'string' || lockText.length > 5 * 1024 * 1024) throw new Error('Cargo.lock is missing or exceeds 5 MB. Re-import the lockfile.');

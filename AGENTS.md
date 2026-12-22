@@ -2,7 +2,7 @@
 
 ## Project checks
 
-Run `npm test` for the Node.js regression suite and `npm run build` for the production UI build. The proposed Windows CI workflow is staged at `workflows-updates/windows-build.yml`; it is not active until manually moved into `.github/workflows/`. The tests mock Electron IPC and the upstream crates.io index; they cover index pruning, preservation of prior records on checksum failure, vendor ZIP export/checksum rejection, explicit exclusion of Git/alternate-registry lockfile sources, detection of referenced local path packages without miscounting the workspace root, and exact allowlisting of crates.io source URLs so lookalike registry hosts are not accepted. They do not make a live upstream request.
+Run `npm test` for the Node.js regression suite and `npm run build` for the production UI build. The proposed Windows CI workflow is staged at `workflows-updates/windows-build.yml`; it is not active until manually moved into `.github/workflows/`. The tests mock Electron IPC and the upstream crates.io index; they cover index pruning, preservation of prior records on checksum failure, vendor ZIP export/checksum rejection, explicit exclusion of Git/alternate-registry lockfile sources, detection of referenced local path packages without miscounting the workspace root, exact allowlisting of crates.io source URLs so lookalike registry hosts are not accepted, and published-registry verification for config, index checksums, download reachability, and untrusted URL rejection. The verification tests mock public GitHub Raw responses; they do not make a live request to the configured repository.
 
 ## Rust/Cargo toolchain
 
