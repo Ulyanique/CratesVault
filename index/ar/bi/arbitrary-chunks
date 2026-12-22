@@ -1,0 +1,1 @@
+{"name":"arbitrary-chunks","vers":"0.4.1","deps":[{"name":"rayon","req":"^1.6.1","features":[],"optional":false,"default_features":true,"target":null,"kind":"dev"}],"cksum":"2ad8689a486416c401ea15715a4694de30054248ec627edbf31f49cb64ee4086","features":{},"yanked":false,"pubtime":"2023-02-22T10:48:33Z"}

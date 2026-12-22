@@ -1,0 +1,1 @@
+{"name":"pp-rs","vers":"0.2.1","deps":[{"name":"unicode-xid","req":"^0.2","features":[],"optional":false,"default_features":true,"target":null,"kind":"normal"}],"cksum":"bb458bb7f6e250e6eb79d5026badc10a3ebb8f9a15d1fff0f13d17c71f4d6dee","features":{},"yanked":false,"pubtime":"2021-06-18T23:21:48Z"}

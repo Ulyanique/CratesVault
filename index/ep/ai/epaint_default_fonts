@@ -1,1 +1,2 @@
 {"name":"epaint_default_fonts","vers":"0.31.1","deps":[],"cksum":"fc7e7a64c02cf7a5b51e745a9e45f60660a286f151c238b9d397b3e923f5082f","features":{},"yanked":false,"rust_version":"1.81","pubtime":"2025-03-05T07:30:21Z"}
+{"name":"epaint_default_fonts","vers":"0.34.3","deps":[],"cksum":"f8970033a4282a7bcf899b38b5ed3a58b732fe093d03785d58648515d8d309da","features":{},"yanked":false,"rust_version":"1.92","pubtime":"2026-05-27T08:07:18Z"}

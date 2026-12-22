@@ -1,0 +1,1 @@
+{"name":"bevy_android","vers":"0.19.0","deps":[{"name":"android-activity","req":"^0.6","features":[],"optional":false,"default_features":true,"target":"cfg(target_os = \"android\")","kind":"normal"}],"cksum":"e6e5e2a949be318bf7184eb084622892afcc1e8b2af44973ac53ab53201756e0","features":{"default":[]},"yanked":false,"pubtime":"2026-06-19T19:59:36Z"}

@@ -1,0 +1,1 @@
+{"name":"ktx2","vers":"0.5.0","deps":[{"name":"bitflags","req":"^2","features":[],"optional":false,"default_features":true,"target":null,"kind":"normal"}],"cksum":"1d50be8a24c37debdf3170be6ca396d5b5b165f37f94837891adac735ca416b8","features":{"default":["std"],"std":[]},"yanked":false,"rust_version":"1.56","pubtime":"2026-04-19T20:50:33Z"}

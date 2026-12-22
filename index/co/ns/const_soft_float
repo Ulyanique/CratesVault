@@ -1,0 +1,1 @@
+{"name":"const_soft_float","vers":"0.1.4","deps":[{"name":"cfg-if","req":"^1","features":[],"optional":false,"default_features":true,"target":null,"kind":"dev"}],"cksum":"87ca1caa64ef4ed453e68bb3db612e51cf1b2f5b871337f0fcab1c8f87cc3dff","features":{"const_mut_refs":[],"const_trait_impl":[],"no_std":[]},"yanked":false,"pubtime":"2023-07-03T02:52:36Z"}
