@@ -9,7 +9,7 @@
 
 - Add automated regression coverage for sparse-index pruning/checksum failures, vendor ZIP integrity and source exclusions, Cargo.lock path-dependency detection, and published-registry verification.
 
-- Keep the first screen focused on Cargo.lock → crate list → download or vendor ZIP. Add drag-and-drop with manual file-picker fallback, make Russian the default with an RU/EN switch, hide redundant desktop/browser status in Simple mode, show all lockfile packages in a scrollable area, and leave optional tools for Advanced mode.
+- Keep the first screen focused on Cargo.lock → crate list → download or vendor ZIP. Add drag-and-drop with manual file-picker fallback, make Russian the default with an RU/EN switch, and add clearer verified/remaining counts, per-package search and status filters. Keep optional tools in Advanced mode.
 
 - Make Downloads show the active queue progress and the latest per-crate results; make Storage report the selected archive directory, count, and bytes used.
 - Add selection-panel collapse and filtering, and require confirmation before clearing the entire selection.
