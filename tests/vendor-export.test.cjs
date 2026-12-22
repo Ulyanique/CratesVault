@@ -77,7 +77,7 @@ test('vendor export rejects an archive that differs from Cargo.lock checksum', a
 });
 
 test('vendor export explicitly rejects Git and alternate registry lockfile sources', async t => {
-  for (const source of ['git+https://github.com/example/lib#abc123', 'registry+https://example.org/index']) {
+  for (const source of ['git+https://github.com/example/lib#abc123', 'registry+https://example.org/index', 'registry+https://github.com/rust-lang/crates.io-index-attacker', 'sparse+https://index.crates.io.attacker/']) {
     const fixture = await createFixture(t);
     const lockText = fixture.lockText.replace('registry+https://github.com/rust-lang/crates.io-index', source);
 
