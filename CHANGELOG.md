@@ -20,7 +20,7 @@
 - Make Projects/Cargo.lock import the default workflow and display exact locked package versions with real download states; detect referenced local/path packages and warn that they are not included in vendor ZIPs.
 - Stream download archives to temporary files while reporting per-crate stages and received bytes over a narrow Electron progress event.
 
-- Added a Cargo-compatible server vendor ZIP export from a Cargo.lock: registry source trees, per-file checksum manifests, Cargo.lock, offline source replacement config, and usage instructions.
+- Added a Cargo-compatible server vendor ZIP export from a Cargo.lock: registry source trees, per-file checksum manifests, Cargo.lock, offline source replacement config, and usage instructions. Choosing the ZIP action now fetches and verifies any missing locked crates before building the package.
 
 - Persist selected crate versions across page reloads using browser local storage.
 - Added an Electron desktop shell with isolated preload IPC, verified `.crate` download path, and Windows PowerShell start/build scripts.
