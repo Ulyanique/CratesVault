@@ -3,7 +3,7 @@
 ## Unreleased
 
 - Generate a static sparse-registry index/config for checksum-verified crate archives so public GitHub repositories can serve selected versions to Cargo projects.
-- Add Settings fields for the public registry owner/repository and branch, plus Storage action to index existing archives. Rebuilds replace per-crate version records from verified archives and prune stale entries, preserving prior entries for crates whose rebuild failed; add automated regression tests for pruning and checksum-failure handling.
+- Add Settings fields for the public registry owner/repository and branch, plus Storage action to index existing archives. Rebuilds replace per-crate version records from verified archives and prune stale entries, preserving prior entries for crates whose rebuild failed; add automated regression tests for index pruning, checksum-failure handling, and vendor ZIP integrity.
 
 - Default to a focused minimal project workflow; reveal registry browsing, collections, storage, settings, downloads, and selection details only in Advanced mode.
 
