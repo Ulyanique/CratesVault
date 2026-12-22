@@ -14,6 +14,10 @@ const { parse: parseToml } = require('smol-toml');
 const USER_AGENT = 'CrateVault/0.1 (local Rust dependency manager)';
 let mainWindow;
 
+function isCratesIoRegistrySource(source) {
+  return source === 'registry+https://github.com/rust-lang/crates.io-index' || source === 'sparse+https://index.crates.io/';
+}
+
 function safePart(value, label) {
   if (typeof value !== 'string' || !/^[A-Za-z0-9_+.-]+$/.test(value) || value === '.' || value === '..') {
     throw new Error(`Invalid ${label}.`);
@@ -347,9 +351,9 @@ ipcMain.handle('cratevault:export-vendor', async (_event, { items, lockText }) =
   const lock = parseToml(lockText);
   if (!Array.isArray(lock.package)) throw new Error('Cargo.lock has no [[package]] entries.');
   const allPackages = lock.package;
-  const unsupported = allPackages.filter(p => typeof p.source === 'string' && !p.source.startsWith('registry+https://github.com/rust-lang/crates.io-index') && !p.source.startsWith('sparse+https://index.crates.io/'));
+  const unsupported = allPackages.filter(p => typeof p.source === 'string' && !isCratesIoRegistrySource(p.source));
   if (unsupported.length) throw new Error(`Cannot create a complete offline package: Cargo.lock has ${unsupported.length} Git or non-crates.io registry package(s).`);
-  const expected = allPackages.filter(p => typeof p.source === 'string' && (p.source.startsWith('registry+https://github.com/rust-lang/crates.io-index') || p.source.startsWith('sparse+https://index.crates.io/')));
+  const expected = allPackages.filter(p => typeof p.source === 'string' && isCratesIoRegistrySource(p.source));
   const byKey = new Map(items.map(item => [`${item.name}@${item.version}`, item]));
   for (const pkg of expected) {
     const key = `${pkg.name}@${pkg.version}`;
