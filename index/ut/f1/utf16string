@@ -1,0 +1,1 @@
+{"name":"utf16string","vers":"0.2.0","deps":[{"name":"byteorder","req":"^1","features":[],"optional":false,"default_features":true,"target":null,"kind":"normal"}],"cksum":"0b62a1e85e12d5d712bf47a85f426b73d303e2d00a90de5f3004df3596e9d216","features":{},"yanked":false,"pubtime":"2020-10-10T10:22:29Z"}

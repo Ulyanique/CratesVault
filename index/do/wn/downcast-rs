@@ -1,0 +1,2 @@
+{"name":"downcast-rs","vers":"1.2.1","deps":[],"cksum":"75b325c5dbd37f80359721ad39aca5a29fb04c89279657cffdda8736d0c0b9d2","features":{"default":["std"],"std":[]},"yanked":false,"pubtime":"2024-04-07T00:40:26Z"}
+{"name":"downcast-rs","vers":"2.0.2","deps":[],"cksum":"117240f60069e65410b3ae1bb213295bd828f707b5bec6596a1afc8793ce0cbc","features":{"default":["std","sync"],"std":[],"sync":[]},"yanked":false,"rust_version":"1.56","pubtime":"2025-09-01T20:32:31Z"}
