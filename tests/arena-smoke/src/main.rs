@@ -1,8 +1,5 @@
-use adler2::Adler32;
-
 fn main() {
-    let mut checksum = Adler32::new();
-    checksum.write_slice(b"CrateVault offline Arena smoke test");
-    assert_ne!(checksum.checksum(), 0);
-    println!("offline build ok: {:08x}", checksum.checksum());
+    let actual = crc32fast::hash(b"123456789");
+    assert_eq!(actual, 0xcbf4_3926);
+    println!("offline build ok: {actual:08x}");
 }
