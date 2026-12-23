@@ -5,6 +5,7 @@ release/
 __pycache__/
 *.py[cod]
 .venv/
+target/
 *.part
 *.tmp
 .env

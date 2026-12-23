@@ -23,6 +23,7 @@ python3 -m unittest discover -s tests -p 'test_*.py' -v
 
 - `npm test` — Node.js regression suite для Cargo.lock, отмены загрузки, sparse index, vendor ZIP и проверки публикации registry.
 - `npm run build` — TypeScript и production-сборка Vite.
+- `scripts/setup-arena.sh` — first-run Arena toolchain bootstrap (около 302 МБ с PyPI), локальный vendor smoke и реальный `cargo build --locked --offline`; следующие запуски используют кэш `~/.cache/cratevault-arena`. Аргумент `PROJECT_DIR` прогоняет тот же workflow для конкретного Rust-проекта.
 - `node --check electron/main.cjs && node --check electron/preload.cjs` — быстрый синтаксический чек Electron.
 - `git diff --check` — проверка пробелов/патча.
 - Windows installer собирается только на Windows: `powershell -ExecutionPolicy Bypass -File .\build.ps1`. Скрипт создаёт `.exe` в `release\`.
@@ -76,13 +77,13 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 
 Текущая JS/Electron сборка не требует Rust toolchain. Для offline-сборки проекта в Arena нужен Linux `x86_64-unknown-linux-gnu` toolchain; в vendor-папку включаются только crates, не `rustc`, Cargo, системные библиотеки или targets.
 
-PyPI `arena-rust-toolchain==1.97.0` не является runtime-зависимостью приложения и не добавлять в `package.json`. В Arena его можно использовать как временный bootstrap workaround, описанный пошагово в `README.md` → «Arena.ai: Rust и crates.io недоступны»: установка пакета и companions 1–3 в отдельный venv, локальное удаление ссылки на отсутствующий data4 и временный zstd CLI shim через Python `zstandard`. Проверено, что такой workaround извлекал toolchain в прежнем sandbox-сеансе; при повторном использовании заново проверять `rustc --version` и детали пакета. Он требует около 297 MB скачиваемых PyPI wheels плюс место на распаковку, внешний `tar`, и не имеет PyPI provenance. Не коммить wheel/toolchain в Git, не считать пакет официальным или воспроизводимо доверенным, не применять к Windows и не обещать автономную установку без доступа к PyPI.
+PyPI `arena-rust-toolchain==1.97.0` не является runtime-зависимостью приложения и не добавлять в `package.json`. Для Arena используйте `scripts/setup-arena.sh`, описанный в README: он проверяет Linux x86_64/Python 3.11–3.14, ставит пять pinned wheels по SHA-256 в отдельный venv, патчит ссылку на отсутствующий data4, создаёт `zstd` shim через pinned `zstandard`, кэширует Rust toolchain и собирает проект локальным vendor helper. На первом запуске около 302 MB загрузки с PyPI плюс место на распаковку; также нужен системный `tar`. Smoke test реально прошёл: `adler2 2.0.1` собрался и запустился через `cargo build/run --locked --offline` без crates.io. Сам PyPI релиз не имеет provenance, поэтому pinned hashes подтверждают файлы относительно опубликованных PyPI hashes, но не удостоверяют доверенного автора. Не коммить wheel/toolchain в Git и не применять Linux setup для Windows.
 
 Для project crates в Arena сначала клонируют этот репозиторий с GitHub, затем используют `scripts/vendor_from_cratevault.py` с путём к `crates/`. Скрипт работает локально и не обращается к crates.io/GitHub; он требует Python 3.11+ (stdlib `tomllib`) и точное наличие всех lockfile archives в текущем репозитории. Unit tests: `python3 -m unittest discover -s tests -p 'test_*.py' -v`.
 
 ## Ограничения проверки offline-сборки
 
-Vendor smoke-проект с небольшим графом зависимостей успешно проходил `cargo check --locked --offline` в тестовом окружении. Sparse registry проверялся через локальный mock HTTP server. Эти результаты не подтверждают произвольные Cargo.lock, GitHub Raw/public hosting, Windows desktop build или системные native dependencies. Офлайн-готовность можно заявлять только после успешной команды Cargo на нужном проекте и target.
+Встроенный `tests/arena-smoke` (adler2 2.0.1) реально собран и запущен через `scripts/setup-arena.sh` с `cargo build --locked --offline` и `cargo run --locked --offline`; crates.io не использовался. Дополнительно тест helper проверяет synthetic crates, checksum rejection, unsupported source, предотвращение перезаписи и path traversal. Sparse registry отдельно проверялся через локальный mock HTTP server. Эти результаты не подтверждают произвольные Cargo.lock, GitHub Raw/public hosting, Windows desktop build или системные native dependencies. Офлайн-готовность конкретного проекта подтверждена только после запуска `scripts/setup-arena.sh /path/to/project` на его lockfile и target.
 
 ## Документация
 
