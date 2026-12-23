@@ -1,57 +1,102 @@
 # CrateVault
 
-CrateVault is a local-first Rust dependency manager designed around **Select → Resolve → Download → Export**. This repository currently contains the first browser-development slice: a React/TypeScript/Vite UI with live crates.io search and portable CrateVault Bundle v1 import/export.
+**CrateVault** помогает подготовить зависимости Rust-проекта для сборки без доступа к crates.io. Можно импортировать `Cargo.lock`, скачать и проверить зафиксированные `.crate`-архивы, а затем создать vendor ZIP для полностью офлайн-сборки. Интерфейс по умолчанию на русском; язык переключается кнопкой **RU/EN**.
 
-## Run the browser preview
+> **Статус:** ранний прототип. Это не полный Cargo-клиент и не Rust/SQLite-приложение. Сборка приложения и подготовка архива доступны в Windows desktop-версии. Репозиторий содержит опубликованный поднабор crates.io, но не зеркало всего crates.io и не Rust toolchain.
 
-Requirements: Node.js 20+ and npm.
+## Быстрый старт: Windows desktop
+
+Требуется Windows 10/11 x64, Node.js **22.12+** с npm и PowerShell. Интернет нужен для установки npm-пакетов при первом запуске.
+
+1. Склонируйте репозиторий:
+
+   ```powershell
+   git clone https://github.com/Ulyanique/CratesVault.git
+   cd CratesVault
+   ```
+
+2. Запустите приложение:
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\start.ps1
+   ```
+
+   Скрипт проверит Node.js, выполнит `npm install` и запустит Electron-приложение. Альтернативно вручную: `npm install`, затем `npm run desktop:dev`.
+
+3. На экране **Офлайн-сборка** перетащите `Cargo.lock` или выберите его вручную. Приложение покажет crates.io-пакеты из lockfile и предупредит о пропущенных Git, локальных и сторонних registry-зависимостях.
+4. Нажмите **Скачать crates**. Архивы проверяются по SHA-256; загрузку можно отменить. Уже проверенные файлы сохраняются, незавершённый архив удаляется.
+5. Нажмите **Получить vendor ZIP**. ZIP включает vendor-каталог с Cargo checksum manifests, исходный `Cargo.lock` и `.cargo/config.toml` для локального offline source.
+6. На сервере распакуйте/объедините ZIP с корнем **того же** проекта, сохраните его `Cargo.toml` и исходники и запустите:
+
+   ```sh
+   cargo build --locked --offline
+   ```
+
+   Если в проекте уже есть `.cargo/config.toml`, объедините настройки вручную, не перезаписывайте существующую конфигурацию вслепую.
+
+**Важно:** Rust toolchain не поставляется с CrateVault и не включён в vendor ZIP. На сервере должен быть установлен совместимый `rustc`/Cargo и нужные target-компоненты, а также системные библиотеки, которые могут потребоваться build scripts. CrateVault не запускает build scripts при скачивании; Cargo может запускать их во время сборки.
+
+## Установка и запуск браузерного preview
+
+Требуется Node.js **20+** и npm. Preview позволяет читать Cargo.lock и использовать браузерные функции, но браузер не может скачивать crates в локальные папки и создавать ZIP.
 
 ```sh
-npm install
+npm ci
 npm run dev
 ```
 
-Open the URL printed by Vite. The default Russian Simple mode starts with a Cargo.lock drop zone; dropping the file loads its exact crates, while manual file selection is available below as a fallback. After import, choose **Download crates** or **Get vendor ZIP**. Use the RU/EN toggle to switch languages. **Advanced mode** reveals Browse, Collections, Downloads, Storage, Settings, and the selection panel. Search requests go directly to the public crates.io API. Selected crates and saved collections persist in this browser's local storage. Browser mode can parse Cargo.lock but cannot access local folders or download/store `.crate` archives.
+Откройте адрес, указанный Vite. **Расширенный режим** открывает каталог crates.io, подборки, загрузки, хранилище и настройки. Поиск каталога обращается к crates.io напрямую; подборки и выбранные crates сохраняются в `localStorage` этого браузера.
 
-## Windows desktop app (early prototype)
+## Установка Windows installer
 
-Requirements: Windows 10/11 x64 and Node.js 22.12+ with npm.
+Готовый `.exe` не хранится в репозитории. Чтобы собрать NSIS installer на Windows с Node.js 22.12+:
 
-- Double-click `start.ps1` (or run `powershell -ExecutionPolicy Bypass -File .\\start.ps1`) to install npm dependencies when needed and start the Electron development app.
-- Run `build.ps1` to install dependencies and create the Windows x64 NSIS installer under `release\\`.
-- Search/select crates, or use **Import Cargo.lock** to load exact crates.io package versions and lockfile SHA-256 checksums. Git, local/path, and non-crates.io registry packages are skipped and reported.
-- In **Settings → Storage folder**, choose a local or mounted destination. In development (`start.ps1`), the default storage root is this repository checkout, so archives go to `crates\\<name>\\<version>.crate`. In the packaged installer the default is `%APPDATA%\\cratevault\\storage` because the install directory is often read-only; point Settings to a writable clone of your public crate repository to publish there. You can also set `CRATEVAULT_REPO_ROOT` to an absolute path before launch. Changing the root affects future downloads and does not move existing archives.
-- CrateVault writes verified archives but does not run `git add`, commit, or push. To expose the files publicly, review them and publish the `crates/` directory yourself. Consider repository size limits or Git LFS for a large archive collection.
-- To publish a Cargo-compatible GitHub source, set **Settings → Public Cargo registry** to the public `owner/repository` and branch. Download crates (or reuse the tracked archives), then choose **Storage → Build registry index**. CrateVault fetches the official sparse-index records, verifies each archive checksum, and writes `index/config.json` plus index records for the archive versions present. Review and commit both `crates/` and `index/`; CrateVault never commits or pushes. After publishing, choose **Verify published** in Settings to check that the public index, each local archive's checksum record, and configured download URLs are reachable. **Verify bytes** additionally streams every published archive and compares its SHA-256 with the index; this uses bandwidth proportional to the full registry size and can be cancelled while it runs.
-- In a consumer project, add the source replacement shown in Settings to `.cargo/config.toml`:
+```powershell
+powershell -ExecutionPolicy Bypass -File .\build.ps1
+```
 
-  ```toml
-  [source.crates-io]
-  replace-with = "cratevault"
+Результат появится в `release\`. Сборка выполняет `npm install` и `npm run desktop:build`. Workflow сборки находится в `workflows-updates/windows-build.yml` как шаблон для ручного переноса; он **не активен** в GitHub Actions, пока его не переместили в `.github/workflows/`.
 
-  [source.cratevault]
-  registry = "sparse+https://raw.githubusercontent.com/Ulyanique/CratesVault/main/index/"
-  ```
+## Что есть в репозитории: crates и индекс
 
-  Use your own repo and branch in that URL. Cargo can fetch indexed archives from public GitHub raw URLs without contacting crates.io, but it still needs network access to GitHub. Only versions represented by committed index records and matching `.crate` files are available. For servers with no network access at all, use the vendor ZIP flow instead.
-- Choose **Download crates**. The app shows the current crate, stage, completed/total count, and archive bytes as they arrive. Electron streams each archive to a temporary file, checks the official SHA-256 against registry metadata and Cargo.lock, then atomically stores it. Failed integrity checks are discarded, not marked complete.
+В `crates/` и `index/` находится подготовленный поднабор crates.io для публичного Cargo sparse source. На момент описания в репозитории было **814** crate-архивов; это фиксированный набор версий, а не полное зеркало crates.io. Индекс указывает на архивы в `crates/` этого репозитория.
 
-Choose **Get vendor ZIP** to fetch and verify any missing locked crates, then assemble a Cargo-compatible vendor directory with per-file `.cargo-checksum.json` manifests, the imported `Cargo.lock`, and `.cargo/config.toml` configured to replace crates.io with the local vendor source and use offline mode. On the server, extract/merge that ZIP into the matching project's root, keep its `Cargo.toml` and source files, then run `cargo build --locked --offline` (or your desired Cargo command). Merge the generated `.cargo/config.toml` with any existing Cargo configuration instead of blindly replacing important project settings.
+Чтобы использовать опубликованный поднабор, добавьте в проект `.cargo/config.toml`:
 
-This is an early Electron implementation, not the planned Rust/SQLite engine. The generated package includes crates.io registry archives represented in Cargo.lock. Git dependencies and alternate registries are rejected as incomplete; local path/workspace packages are skipped with a visible warning, and project source is not packaged. A small end-to-end smoke project with a two-crate dependency graph passed `cargo check --locked --offline` using a generated vendor ZIP. This does not validate arbitrary application lockfiles, the Windows app, native system prerequisites, or the public GitHub registry. Use a compatible Rust toolchain and target on the server. Package download does not run crate build scripts; Cargo may run them when the server builds.
+```toml
+[source.crates-io]
+replace-with = "cratevault"
 
-## Current functionality
+[source.cratevault]
+registry = "sparse+https://raw.githubusercontent.com/Ulyanique/CratesVault/main/index/"
+```
 
-- Search crates.io by crate name or description; results are sorted by downloads.
-- Add/remove crates from a selection (search currently selects the latest listed version).
-- Import and validate a basic schema-version-1 `.cvault.json` bundle.
-- Export a portable `.cvault.json` file and save named selections in browser local storage.
-- Clear distinction between browser-only features and desktop-backend features.
+Cargo скачает индекс и `.crate`-архивы с GitHub Raw, не обращаясь к crates.io. **Доступ к GitHub всё ещё нужен.** Доступны только версии, чьи записи есть в `index/` и чьи checksum-соответствующие `.crate`-файлы опубликованы в `crates/`. Для среды без сети используйте vendor ZIP.
 
-## Build
+В Electron настройте хранилище и публичный registry в **Настройки**. Архивы по умолчанию сохраняются в `%APPDATA%\cratevault\storage` в установленном приложении и в каталоге репозитория при запуске из исходников. Можно задать `CRATEVAULT_REPO_ROOT` до запуска или выбрать другую папку через UI. CrateVault **не выполняет** `git add`, commit или push: проверяйте содержимое и публикуйте изменения самостоятельно.
+
+Для обновления sparse index выберите **Хранилище → Собрать индекс registry**. Приложение проверяет SHA-256 архивов перед индексированием. Затем публикуйте вместе `index/` и `crates/`. Команды **Проверить публикацию** и **Проверить архивы** проверяют доступность опубликованных записей/URL; вторая дополнительно скачивает байты архивов и сверяет SHA-256, что требует трафика размером со весь проверяемый набор. Для простого использования текущего опубликованного индекса вручную собирать и публиковать его не нужно.
+
+## Функции и ограничения
+
+- Импорт Cargo.lock: crates.io-пакеты с точными версиями и checksum; поиск по списку, фильтры по статусу, сортировка, прогресс и отмена загрузки.
+- Проверенная загрузка crates.io-архивов, повторный запуск для недостающих crates и генерация vendor ZIP.
+- Проверка/сборка GitHub-hosted sparse index для ограниченного собственного registry.
+- Расширенные страницы: поиск crates.io, подборки, очередь загрузок, локальное хранилище и настройки.
+- Импорт/экспорт базового CrateVault Bundle v1 (`.cvault.json`).
+
+Git-зависимости и альтернативные registry не входят в импортируемый vendor-набор; локальные path/workspace packages не копируются в ZIP. Этот поток не копирует исходники проекта, не решает зависимости вместо Cargo и не проверяет произвольный проект на Windows. Перед использованием для production проверьте, что lockfile полностью покрыт и команда `cargo build --locked --offline` проходит на целевом сервере.
+
+Пакет `arena-rust-toolchain` из PyPI не нужен для работы CrateVault. Его опубликованный установщик требует отсутствующий `data4`, а сам комплект предназначен для Linux и зависит от системных `zstd`/`tar`; поэтому он не включён как установщик Windows или как автономная часть этого репозитория.
+
+## Разработка и проверки
 
 ```sh
+npm ci
+npm test
 npm run build
 ```
 
-See [ROADMAP.md](ROADMAP.md) for delivery status and [ARCHITECTURE.md](ARCHITECTURE.md) for the intended application boundaries.
+`npm test` запускает регрессионные тесты Cargo.lock, download cancellation, sparse index, vendor ZIP и проверки registry на mock-данных. Они не выполняют live-проверку GitHub Raw или crates.io. Windows installer нужно собирать на Windows.
+
+См. [AGENTS.md](AGENTS.md) для инструкций разработчика/агента, [ARCHITECTURE.md](ARCHITECTURE.md) для границ компонентов и [ROADMAP.md](ROADMAP.md) для текущего статуса плана.
