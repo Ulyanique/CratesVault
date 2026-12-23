@@ -2,7 +2,87 @@
 
 **CrateVault** помогает подготовить зависимости Rust-проекта для сборки без доступа к crates.io. Можно импортировать `Cargo.lock`, скачать и проверить зафиксированные `.crate`-архивы, а затем создать vendor ZIP для полностью офлайн-сборки. Интерфейс по умолчанию на русском; язык переключается кнопкой **RU/EN**.
 
-> **Статус:** ранний прототип. Это не полный Cargo-клиент и не Rust/SQLite-приложение. Сборка приложения и подготовка архива доступны в Windows desktop-версии. Репозиторий содержит опубликованный поднабор crates.io, но не зеркало всего crates.io и не Rust toolchain.
+> **Статус:** ранний прототип. Это не полный Cargo-клиент и не Rust/SQLite-приложение. Сборка приложения и подготовка ZIP доступны в Electron desktop-версии. Для Arena.ai ниже описан отдельный путь: получить Rust toolchain через PyPI, взять crate-архивы из GitHub checkout и собрать локальный vendor-каталог без доступа к crates.io.
+
+## Arena.ai: Rust и crates.io недоступны
+
+Этот сценарий рассчитан на Linux `x86_64-unknown-linux-gnu` в Arena.ai, где нет предустановленного Rust/Cargo, но доступны GitHub-репозиторий и PyPI. Репозиторий содержит **ограниченный поднабор** crates.io: 814 архивов `crates/<name>/<version>.crate` (на момент обновления инструкции). Сначала проверьте, что все crates вашего `Cargo.lock` присутствуют; скрипт остановится с ошибкой, если отсутствует пакет или checksum не совпадает.
+
+### 1. Клонируйте репозиторий
+
+```sh
+git clone https://github.com/Ulyanique/CratesVault.git
+```
+
+### 2. Установите Rust toolchain из PyPI
+
+Для этого окружения используется `arena-rust-toolchain==1.97.0`: пакет и три data wheels загружаются с PyPI (в сумме около 297 МБ), а распаковка требует свободного места в `/tmp` и системного `tar`.
+
+> **Предупреждение о пакете:** на PyPI опубликованы `data1`–`data3`, однако код установщика также пытается импортировать отсутствующий `data4`; установщик требует внешнюю команду `zstd`. Ниже workaround правит только установленный файл в отдельном временном virtualenv и создаёт временный `zstd` CLI shim на базе Python `zstandard`. Это не официальный исправленный релиз, не Windows-инструкция и не часть CrateVault runtime. На PyPI у релиза нет provenance; применяйте только если политика вашего Arena-окружения разрешает этот пакет.
+
+```sh
+python3 -m venv /tmp/arena-rust-venv
+. /tmp/arena-rust-venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install \
+  "arena-rust-toolchain==1.97.0" \
+  "arena-rust-toolchain-data1==1.97.0" \
+  "arena-rust-toolchain-data2==1.97.0" \
+  "arena-rust-toolchain-data3==1.97.0" \
+  zstandard
+
+# Локально исправить только список пакетов в virtualenv: data4 на PyPI отсутствует.
+python - <<'PY'
+from pathlib import Path
+import arena_rust_toolchain._install as installer
+path = Path(installer.__file__)
+source = path.read_text()
+missing = '    "arena_rust_toolchain_data4",\n'
+if missing not in source:
+    raise SystemExit("Expected data4 entry was not found; inspect the package before proceeding")
+path.write_text(source.replace(missing, ""))
+PY
+
+# Установщик вызывает внешнюю команду zstd; адаптируем её к модулю zstandard.
+cat > "$VIRTUAL_ENV/bin/zstd" <<'PY'
+#!/usr/bin/env python3
+import shutil
+import sys
+import zstandard
+with zstandard.ZstdDecompressor().stream_reader(sys.stdin.buffer) as source:
+    shutil.copyfileobj(source, sys.stdout.buffer)
+PY
+chmod +x "$VIRTUAL_ENV/bin/zstd"
+command -v tar >/dev/null || { echo "System tar is required" >&2; exit 1; }
+
+RUST_ROOT="$(python - <<'PY'
+import arena_rust_toolchain as toolchain
+print(toolchain.install("/tmp/arena-rust-toolchain"))
+PY
+)"
+export PATH="$RUST_ROOT/bin:$PATH"
+rustc --version
+cargo --version
+```
+
+Эта установка нужна только для Rust-проектов в Arena; запуск CrateVault UI не требует Rust. Если PyPI пакет изменился, patch не совпал или `rustc --version` не проходит — остановитесь, не отключайте проверки и не пытайтесь скачивать Rust с `static.rust-lang.org`.
+
+### 3. Подготовьте проект без crates.io
+
+В каталоге проекта, где уже лежит его `Cargo.lock`, вызовите скрипт из склонированного репозитория:
+
+```sh
+python3 /path/to/CrateVault/scripts/vendor_from_cratevault.py \
+  --crates-dir /path/to/CrateVault/crates \
+  --project-dir "$PWD"
+cargo build --locked --offline
+```
+
+Скрипт использует только локальные `.crate` из клона CrateVault: проверяет SHA-256 каждого архива относительно Cargo.lock, безопасно распаковывает пакеты в `vendor/`, формирует `.cargo-checksum.json` и создаёт `.cargo/config.toml` с directory source и `offline = true`. Он не меняет Cargo.lock/Cargo.toml и не обращается к crates.io или GitHub во время сборки. Если `vendor/` или `.cargo/config.toml` уже существуют, скрипт не перезаписывает их; объедините конфигурацию вручную и повторите запуск. Если нужного crate нет в локальном наборе или checksum не совпадает, скрипт завершится до создания vendor-каталога.
+
+Git-зависимости и сторонние registry скрипт явно отвергает; локальные path/workspace пакеты должны уже присутствовать в самом проекте. `Cargo.lock` должен быть актуальным и включать все зависимости. Сетевой доступ может понадобиться build scripts или native-зависимостям самого проекта; `--offline` запрещает Cargo обращаться к registry, но не является сетевой песочницей для произвольного build script.
+
+**Не используйте sparse URL из следующего раздела как fallback в Arena без проверки доступности `raw.githubusercontent.com`.** Если egress к этому хосту закрыт, локальный vendor workflow выше — правильный вариант. Собранный `vendor/` можно архивировать и перенести в полностью изолированное окружение вместе с исходниками, Cargo.lock, установленным Rust toolchain и требуемыми системными библиотеками.
 
 ## Быстрый старт: Windows desktop
 
@@ -97,6 +177,6 @@ npm test
 npm run build
 ```
 
-`npm test` запускает регрессионные тесты Cargo.lock, download cancellation, sparse index, vendor ZIP и проверки registry на mock-данных. Они не выполняют live-проверку GitHub Raw или crates.io. Windows installer нужно собирать на Windows.
+`npm test` запускает регрессионные тесты Cargo.lock, download cancellation, sparse index, vendor ZIP и проверки registry на mock-данных. Отдельные тесты helper-скрипта (Python 3.11+) запускаются командой `python3 -m unittest discover -s tests -p 'test_*.py' -v`. Проверки не выполняют live-запросы к GitHub Raw или crates.io. Windows installer нужно собирать на Windows.
 
 См. [AGENTS.md](AGENTS.md) для инструкций разработчика/агента, [ARCHITECTURE.md](ARCHITECTURE.md) для границ компонентов и [ROADMAP.md](ROADMAP.md) для текущего статуса плана.

@@ -12,12 +12,13 @@
 
 ## Проверки проекта
 
-Node.js 20+ и npm нужны для браузерного интерфейса; `start.ps1` и `build.ps1` проверяют Node.js 22.12+. В корне репозитория:
+Node.js 20+ и npm нужны для браузерного интерфейса; `start.ps1` и `build.ps1` проверяют Node.js 22.12+. Python 3.11+ нужен только для `scripts/vendor_from_cratevault.py` и его unit tests. В корне репозитория:
 
 ```sh
 npm ci
 npm test
 npm run build
+python3 -m unittest discover -s tests -p 'test_*.py' -v
 ```
 
 - `npm test` — Node.js regression suite для Cargo.lock, отмены загрузки, sparse index, vendor ZIP и проверки публикации registry.
@@ -61,7 +62,7 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 - Главный сценарий Electron: импорт Cargo.lock → crates.io версии/суммы SHA-256 → скачать/проверить crates → vendor ZIP. Git/alternate-registry источники отвергаются/пропускаются по текущей логике; локальные workspace/path пакеты не экспортируются в ZIP.
 - Загрузка записывает архив во временный `.part`, проверяет SHA-256 и только затем атомарно сохраняет. IPC поддерживает отмену: текущий запрос/поток прерывается, временный файл удаляется, уже проверенные архивы остаются.
 - Vendor ZIP создаёт Cargo-compatible `vendor/`, checksum manifests, `Cargo.lock` и `.cargo/config.toml` для `--offline`. ZIP не содержит проекта, исходников или Rust toolchain.
-- `crates/` + `index/` — публичный ограниченный поднабор Cargo sparse registry, а не зеркало всего crates.io. Crate архивы и index records должны совпадать по SHA-256. Приложение не делает `git add`, commit или push.
+- `crates/` + `index/` — публичный ограниченный поднабор Cargo sparse registry, а не зеркало всего crates.io. В Arena без crates.io скрипт `scripts/vendor_from_cratevault.py` строит directory source прямо из локальных архивов для конкретного Cargo.lock; он проверяет архивы по lockfile checksum и останавливается при неполном наборе/неподдерживаемых registry. Crate архивы и index records должны совпадать по SHA-256. Приложение не делает `git add`, commit или push.
 - Браузерный режим читает Cargo.lock и показывает UI, но не может скачивать архивы на диск или собирать ZIP.
 
 ## Хранилище и registry
@@ -73,11 +74,11 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 
 ## Rust toolchain
 
-Текущая JS/Electron сборка не требует Rust toolchain. Для offline-сборки потребительского проекта Rust/Cargo должен быть установлен отдельно на целевой машине; vendor ZIP не включает `rustc`, Cargo, системные библиотеки или targets.
+Текущая JS/Electron сборка не требует Rust toolchain. Для offline-сборки проекта в Arena нужен Linux `x86_64-unknown-linux-gnu` toolchain; в vendor-папку включаются только crates, не `rustc`, Cargo, системные библиотеки или targets.
 
-PyPI `arena-rust-toolchain==1.97.0` не является официальной зависимостью приложения и не должен добавляться в `package.json`. Опубликованный пакет имеет несогласованную конфигурацию: metadata объявляет companions `data1`–`data3`, installer также импортирует отсутствующий `arena_rust_toolchain_data4`; ему нужен внешний `zstd` CLI (и `tar`). Три data wheels вместе ~297 MB, пакет предназначен для `x86_64-unknown-linux-gnu` с wasm32 std, не для сборки Windows desktop. Нет provenance в PyPI metadata. Не коммить этот toolchain или части wheel в Git и не заявляй, что это автономный Windows installer.
+PyPI `arena-rust-toolchain==1.97.0` не является runtime-зависимостью приложения и не добавлять в `package.json`. В Arena его можно использовать как временный bootstrap workaround, описанный пошагово в `README.md` → «Arena.ai: Rust и crates.io недоступны»: установка пакета и companions 1–3 в отдельный venv, локальное удаление ссылки на отсутствующий data4 и временный zstd CLI shim через Python `zstandard`. Проверено, что такой workaround извлекал toolchain в прежнем sandbox-сеансе; при повторном использовании заново проверять `rustc --version` и детали пакета. Он требует около 297 MB скачиваемых PyPI wheels плюс место на распаковку, внешний `tar`, и не имеет PyPI provenance. Не коммить wheel/toolchain в Git, не считать пакет официальным или воспроизводимо доверенным, не применять к Windows и не обещать автономную установку без доступа к PyPI.
 
-В одном из sandbox-прогонов toolchain извлекался временным workaround: локально были установлены companions 1–3, изменён список пакетов установщика, а zstd CLI был shim-нут через Python `zstandard`. Это было одноразовое временное окружение, не поддерживаемый способ установки и не изменение runtime проекта. Повторно не применять без необходимости и отдельно фиксировать точные факты/проверки.
+Для project crates в Arena сначала клонируют этот репозиторий с GitHub, затем используют `scripts/vendor_from_cratevault.py` с путём к `crates/`. Скрипт работает локально и не обращается к crates.io/GitHub; он требует Python 3.11+ (stdlib `tomllib`) и точное наличие всех lockfile archives в текущем репозитории. Unit tests: `python3 -m unittest discover -s tests -p 'test_*.py' -v`.
 
 ## Ограничения проверки offline-сборки
 
