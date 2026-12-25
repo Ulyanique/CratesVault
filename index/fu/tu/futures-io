@@ -1,1 +1,2 @@
 {"name":"futures-io","vers":"0.3.32","deps":[],"cksum":"cecba35d7ad927e23624b22ad55235f2239cfa44fd10428eecbeba6d6a717718","features":{"default":["std"],"std":[],"unstable":[]},"yanked":false,"rust_version":"1.36","pubtime":"2026-02-15T13:34:03Z"}
+{"name":"futures-io","vers":"0.3.34","deps":[],"cksum":"53c0fa8157de1303bfffdaa1cc2a673bfffb60102f76b0ef4441659124373fed","features":{"default":["std"],"std":[],"unstable":[]},"yanked":false,"rust_version":"1.36","pubtime":"2026-08-11T12:13:03Z"}
