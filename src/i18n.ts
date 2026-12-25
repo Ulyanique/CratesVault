@@ -68,7 +68,10 @@ const russian: Record<string, string> = {
   'This preview stores selections in local browser storage. Nothing is downloaded.': 'В этой версии выбор хранится в браузере. Файлы не скачиваются.',
   'Could not parse Cargo.lock.': 'Не удалось прочитать Cargo.lock.', 'Add at least one crate to your selection.': 'Добавьте хотя бы один crate.',
   'Bundle exported.': 'Набор экспортирован.', 'Could not read bundle.': 'Не удалось прочитать набор.', 'Search failed': 'Ошибка поиска.',
-  'Could not reach crates.io. Check your connection and try again.': 'Не удалось подключиться к crates.io. Проверьте соединение и повторите попытку.'
+  'Could not reach crates.io. Check your connection and try again.': 'Не удалось подключиться к crates.io. Проверьте соединение и повторите попытку.',
+  'Choose version': 'Выбрать версию', 'Version': 'Версия', 'Download': 'Скачать', 'Downloading…': 'Скачивание…', 'Retry': 'Повторить', 'Stored': 'Сохранён', 'Downloaded': 'Скачан', 'Searching the crates.io registry…': 'Поиск в реестре crates.io…', 'results': 'результатов', 'Desktop app required: downloading crate archives and creating vendor ZIP files.': 'Для скачивания архивов crates и создания vendor ZIP откройте приложение CrateVault.',
+  'Load Cargo.lock to inspect the exact dependency list. Downloading archives and creating a vendor ZIP require the CrateVault desktop app.': 'Загрузите Cargo.lock, чтобы посмотреть точный список зависимостей. Для скачивания архивов и создания vendor ZIP нужно приложение CrateVault.',
+  'Drop a Cargo.lock file to inspect and filter its crates. Downloads are available in the desktop app.': 'Перетащите Cargo.lock, чтобы посмотреть и отфильтровать crates. Скачивание доступно в приложении.'
 };
 
 function translateText(text: string, language: Language): string {

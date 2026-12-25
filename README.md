@@ -8,81 +8,39 @@
 
 Этот сценарий рассчитан на Linux `x86_64-unknown-linux-gnu` в Arena.ai, где нет предустановленного Rust/Cargo, но доступны GitHub-репозиторий и PyPI. Репозиторий содержит **ограниченный поднабор** crates.io: 814 архивов `crates/<name>/<version>.crate` (на момент обновления инструкции). Сначала проверьте, что все crates вашего `Cargo.lock` присутствуют; скрипт остановится с ошибкой, если отсутствует пакет или checksum не совпадает.
 
-### 1. Клонируйте репозиторий
+### 1. Запустите smoke test или соберите свой проект
+
+В Arena выполните:
 
 ```sh
 git clone https://github.com/Ulyanique/CratesVault.git
+cd CratesVault
+scripts/setup-arena.sh
 ```
 
-### 2. Установите Rust toolchain из PyPI
+Без аргументов скрипт проверяет весь путь на небольшом включённом smoke-проекте (граф `crc32fast 1.5.0` → `cfg-if 1.0.4`): устанавливает Rust toolchain, строит vendor из локального `crates/`, затем выполняет `cargo build --locked --offline` и запускает бинарник. Этот smoke уже прошёл в Arena-like Linux окружении без crates.io. Он проверяет небольшой двух-crate граф с транзитивной зависимостью и build script; это не гарантирует покрытие произвольного проекта. При первом запуске скрипт скачивает с PyPI около 302 МБ (пять pinned wheels с SHA-256 проверкой); toolchain кэшируется в `~/.cache/cratevault-arena`, поэтому повторный запуск использует кэш.
 
-Для этого окружения используется `arena-rust-toolchain==1.97.0`: пакет и три data wheels загружаются с PyPI (в сумме около 297 МБ), а распаковка требует свободного места в `/tmp` и системного `tar`.
-
-> **Предупреждение о пакете:** на PyPI опубликованы `data1`–`data3`, однако код установщика также пытается импортировать отсутствующий `data4`; установщик требует внешнюю команду `zstd`. Ниже workaround правит только установленный файл в отдельном временном virtualenv и создаёт временный `zstd` CLI shim на базе Python `zstandard`. Это не официальный исправленный релиз, не Windows-инструкция и не часть CrateVault runtime. На PyPI у релиза нет provenance; применяйте только если политика вашего Arena-окружения разрешает этот пакет.
+Для своего проекта, где уже есть `Cargo.toml` и `Cargo.lock`, передайте путь:
 
 ```sh
-python3 -m venv /tmp/arena-rust-venv
-. /tmp/arena-rust-venv/bin/activate
-python -m pip install --upgrade pip
-python -m pip install \
-  "arena-rust-toolchain==1.97.0" \
-  "arena-rust-toolchain-data1==1.97.0" \
-  "arena-rust-toolchain-data2==1.97.0" \
-  "arena-rust-toolchain-data3==1.97.0" \
-  zstandard
-
-# Локально исправить только список пакетов в virtualenv: data4 на PyPI отсутствует.
-python - <<'PY'
-from pathlib import Path
-import arena_rust_toolchain._install as installer
-path = Path(installer.__file__)
-source = path.read_text()
-missing = '    "arena_rust_toolchain_data4",\n'
-if missing not in source:
-    raise SystemExit("Expected data4 entry was not found; inspect the package before proceeding")
-path.write_text(source.replace(missing, ""))
-PY
-
-# Установщик вызывает внешнюю команду zstd; адаптируем её к модулю zstandard.
-cat > "$VIRTUAL_ENV/bin/zstd" <<'PY'
-#!/usr/bin/env python3
-import shutil
-import sys
-import zstandard
-with zstandard.ZstdDecompressor().stream_reader(sys.stdin.buffer) as source:
-    shutil.copyfileobj(source, sys.stdout.buffer)
-PY
-chmod +x "$VIRTUAL_ENV/bin/zstd"
-command -v tar >/dev/null || { echo "System tar is required" >&2; exit 1; }
-
-RUST_ROOT="$(python - <<'PY'
-import arena_rust_toolchain as toolchain
-print(toolchain.install("/tmp/arena-rust-toolchain"))
-PY
-)"
-export PATH="$RUST_ROOT/bin:$PATH"
-rustc --version
-cargo --version
+scripts/setup-arena.sh /path/to/my-rust-project
 ```
 
-Эта установка нужна только для Rust-проектов в Arena; запуск CrateVault UI не требует Rust. Если PyPI пакет изменился, patch не совпал или `rustc --version` не проходит — остановитесь, не отключайте проверки и не пытайтесь скачивать Rust с `static.rust-lang.org`.
+Скрипт установит/переиспользует Rust, создаст `vendor/` и `.cargo/config.toml` из имеющихся архивов репозитория, проверит их SHA-256 против lockfile и выполнит `cargo build --locked --offline`. Нужны Python 3.11–3.14 с `venv`/pip, Bash и системный `tar`. Для полного запуска требуется доступ к GitHub (клонировать репозиторий) и PyPI (однократно получить toolchain); **доступ к crates.io и `static.rust-lang.org` не нужен**. После подготовки vendor Cargo не запрашивает registry. `--offline` не ограничивает произвольную сетевую активность build scripts.
 
-### 3. Подготовьте проект без crates.io
+`vendor_from_cratevault.py` откажется перезаписывать уже существующий `vendor/` или `.cargo/config.toml`; в этом случае объедините конфигурацию вручную. Также он остановится до записи vendor, если в lockfile есть Git/сторонний registry, архив отсутствует в репозитории, либо checksum не совпадает. Репозиторий содержит ограниченный набор из 814 crates.io архивов, а не всё crates.io. Если не хватает пакета, его нужно сначала добавить в CrateVault на машине с доступом к официальному registry, затем опубликовать обновлённый репозиторий.
 
-В каталоге проекта, где уже лежит его `Cargo.lock`, вызовите скрипт из склонированного репозитория:
+### Почему установщик Rust требует workaround
 
-```sh
-python3 /path/to/CrateVault/scripts/vendor_from_cratevault.py \
-  --crates-dir /path/to/CrateVault/crates \
-  --project-dir "$PWD"
-cargo build --locked --offline
-```
+Скрипт использует `arena-rust-toolchain==1.97.0` из PyPI, потому что Arena не имеет предустановленного Rust. У опубликованного wheel нет provenance. В release есть data1–data3, но исходный installer также запрашивает отсутствующий data4 и вызывает внешний `zstd`. `scripts/setup-arena.sh` исправляет только установленный файл в выделенном virtualenv, подставляет zstd shim через хэш-проверенный Python-модуль `zstandard` и использует хэши wheel, зафиксированные в скрипте. Это workaround для Linux `x86_64` в Arena, не часть CrateVault runtime и не Windows-инструкция. Проверьте политику доверия к PyPI перед запуском. Кэш/venv можно вынести, задав `CRATEVAULT_ARENA_CACHE=/path/to/cache`.
 
-Скрипт использует только локальные `.crate` из клона CrateVault: проверяет SHA-256 каждого архива относительно Cargo.lock, безопасно распаковывает пакеты в `vendor/`, формирует `.cargo-checksum.json` и создаёт `.cargo/config.toml` с directory source и `offline = true`. Он не меняет Cargo.lock/Cargo.toml и не обращается к crates.io или GitHub во время сборки. Если `vendor/` или `.cargo/config.toml` уже существуют, скрипт не перезаписывает их; объедините конфигурацию вручную и повторите запуск. Если нужного crate нет в локальном наборе или checksum не совпадает, скрипт завершится до создания vendor-каталога.
+Скрипт не меняет ваш Cargo.lock или Cargo.toml. Он создаёт только локальную конфигурацию Cargo и vendor-каталог. Для проверки работы helper отдельно доступны его тесты: `python3 -m unittest discover -s tests -p 'test_*.py' -v`.
 
-Git-зависимости и сторонние registry скрипт явно отвергает; локальные path/workspace пакеты должны уже присутствовать в самом проекте. `Cargo.lock` должен быть актуальным и включать все зависимости. Сетевой доступ может понадобиться build scripts или native-зависимостям самого проекта; `--offline` запрещает Cargo обращаться к registry, но не является сетевой песочницей для произвольного build script.
+**Полностью изолированный проект:** после успешного запуска сохраните вместе `vendor/`, `.cargo/config.toml`, `Cargo.lock`, исходники, Rust toolchain и нужные системные библиотеки. Сам vendor позволяет Cargo работать без сети, но Rust toolchain/build requirements должны быть заранее доступны на целевой машине.
 
-**Не используйте sparse URL из следующего раздела как fallback в Arena без проверки доступности `raw.githubusercontent.com`.** Если egress к этому хосту закрыт, локальный vendor workflow выше — правильный вариант. Собранный `vendor/` можно архивировать и перенести в полностью изолированное окружение вместе с исходниками, Cargo.lock, установленным Rust toolchain и требуемыми системными библиотеками.
+### 2. Sparse registry из GitHub
+
+В репозитории также есть `index/` и `crates/` для Cargo sparse source. Он не обращается к crates.io, но Cargo должен иметь доступ к GitHub Raw (`raw.githubusercontent.com`). В ограниченном Arena окружении этот хост может быть недоступен; используйте локальный vendor workflow выше, а не sparse URL, если запрос к Raw заблокирован.
 
 ## Быстрый старт: Windows desktop
 
