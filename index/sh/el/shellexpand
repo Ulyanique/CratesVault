@@ -1,0 +1,1 @@
+{"name":"shellexpand","vers":"2.1.2","deps":[{"name":"dirs","req":"^4.0","features":[],"optional":false,"default_features":true,"target":null,"kind":"normal"}],"cksum":"7ccc8076840c4da029af4f87e4e8daeb0fca6b87bbb02e10cb60b791450e11e4","features":{},"yanked":false,"pubtime":"2022-08-05T14:26:10Z"}

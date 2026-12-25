@@ -1,1 +1,2 @@
 {"name":"pkg-config","vers":"0.3.33","deps":[{"name":"lazy_static","req":"^1","features":[],"optional":false,"default_features":true,"target":null,"kind":"dev"}],"cksum":"19f132c84eca552bf34cab8ec81f1c1dcc229b811638f9d283dceabe58c5569e","features":{},"yanked":false,"rust_version":"1.31","pubtime":"2026-04-12T09:24:38Z"}
+{"name":"pkg-config","vers":"0.3.34","deps":[],"cksum":"f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548","features":{},"yanked":false,"rust_version":"1.63","pubtime":"2026-08-14T08:27:51Z"}
