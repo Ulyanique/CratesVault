@@ -1,1 +1,2 @@
 {"name":"icu_properties_data","vers":"2.2.0","deps":[],"cksum":"8e2bbb201e0c04f7b4b3e14382af113e17ba4f63e2c9d2ee626b720cbce54a14","features":{},"yanked":false,"rust_version":"1.86","pubtime":"2026-04-01T16:48:08Z"}
+{"name":"icu_properties_data","vers":"2.4.0","deps":[],"cksum":"b98f29af82d02b163fe50161388350e743bb3107cc8e8c2f7314cb505faddfcf","features":{},"yanked":false,"rust_version":"1.88","pubtime":"2026-10-22T08:56:15Z"}
