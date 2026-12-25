@@ -1,0 +1,1 @@
+{"name":"cranelift-bforest","vers":"0.107.2","deps":[{"name":"cranelift-entity","req":"^0.107.2","features":[],"optional":false,"default_features":true,"target":null,"kind":"normal"}],"cksum":"ebf72ceaf38f7d41194d0cf6748214d8ef7389167fe09aad80f87646dbfa325b","features":{},"yanked":false,"pubtime":"2024-05-07T19:19:19Z"}

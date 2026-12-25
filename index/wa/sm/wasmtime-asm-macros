@@ -1,0 +1,1 @@
+{"name":"wasmtime-asm-macros","vers":"20.0.2","deps":[{"name":"cfg-if","req":"^1.0","features":[],"optional":false,"default_features":true,"target":null,"kind":"normal"}],"cksum":"7515c4d24c8b55c0feab67e3d52a42f999fda8b9cfafbd69a82ed6bcf299d26e","features":{},"yanked":false,"pubtime":"2024-05-07T19:20:42Z"}

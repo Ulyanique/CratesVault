@@ -1,1 +1,2 @@
 {"name":"alloc-no-stdlib","vers":"3.0.0","deps":[],"cksum":"c2fb6cfd47bf496ff64095c20eaba0c201404ee38714d4142fcfa1dc334fcc7a","features":{"unsafe":[]},"yanked":false,"pubtime":"2026-06-14T07:37:22Z"}
+{"name":"alloc-no-stdlib","vers":"2.0.4","deps":[],"cksum":"cc7bb162ec39d46ab1ca8c77bf72e890535becd1751bb45f64c597edb4c8c6b3","features":{"unsafe":[]},"yanked":false,"pubtime":"2022-09-12T05:29:48Z"}
