@@ -1,0 +1,1 @@
+{"name":"alloc-stdlib","vers":"0.3.0","deps":[{"name":"alloc-no-stdlib","req":">=3.0.0, <4.0.0","features":[],"optional":false,"default_features":true,"target":null,"kind":"normal"}],"cksum":"0b5c1865780388bfa186411ab5f247819487fc4864c6e9c3106611fa347586e1","features":{"unsafe":["alloc-no-stdlib/unsafe"]},"yanked":false,"pubtime":"2026-06-14T18:42:03Z"}
